@@ -17,17 +17,25 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import unquote
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from caligula.adapters.media.attachments import prepare_attachment
 from caligula.adapters.presenters import case_views as views
 from caligula.adapters.presenters.markdown_report import build_report
 from caligula.application.cases.events import Event
-from caligula.application.cases.service import Case, CaseError, CaseService, NotFound
+from caligula.application.cases.service import AttachedDocument, Case, CaseError, CaseService, NotFound
 from caligula.application.investigation.plan import PlannedTask
 from caligula.application.investigation.workspace import Mode
+from caligula.domain.services.attachments import (
+    MAX_ATTACHMENT_BYTES,
+    MAX_ATTACHMENTS_PER_CASE,
+    AttachmentError,
+    RejectionCode,
+    derive_claim_from_documents,
+)
 
 USER_HEADER = "X-Caligula-User"
 _CASE_ID_RE = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
@@ -106,6 +114,111 @@ def create_app(service: CaseService, cors_origins: list[str] | None = None, hear
     def open_case(body: OpenCase, user: User) -> dict:
         return views.overview(service.open(body.claim, by=user, mode=body.mode, poc=body.poc, case_id=body.case_id))
 
+    async def _validate_uploads(
+        files: list[UploadFile],
+        *,
+        claim: str,
+        existing_hashes: set[str] | None = None,
+    ) -> tuple[list[AttachedDocument], list[AttachmentError]]:
+        if len(files) > MAX_ATTACHMENTS_PER_CASE:
+            return [], [
+                AttachmentError(
+                    filename="attachments",
+                    code=RejectionCode.TOO_MANY_FILES,
+                    detail=f"too many files ({len(files)}); at most {MAX_ATTACHMENTS_PER_CASE} files allowed per upload",
+                )
+            ]
+        prepared: list[AttachedDocument] = []
+        errors: list[AttachmentError] = []
+        seen_hashes: set[str] = set(existing_hashes or ())
+        for upload in files:
+            name = upload.filename or "attachment"
+            raw = await upload.read(MAX_ATTACHMENT_BYTES + 1)
+            item, err = prepare_attachment(name, raw, claim=claim, existing_hashes=seen_hashes)
+            if err is not None:
+                errors.append(err)
+                continue
+            assert item is not None
+            seen_hashes.add(item.raw_sha256)
+            prepared.append(
+                AttachedDocument(
+                    filename=item.filename,
+                    doc_id=item.doc_id,
+                    raw_bytes=item.raw_bytes,
+                    text=item.text,
+                    extraction=item.extraction,
+                    pii_masked=item.pii_masked,
+                )
+            )
+        return prepared, errors
+
+    @app.post("/api/cases/with-attachments", status_code=202)
+    async def open_case_with_attachments(
+        user: User,
+        claim: Annotated[str, Form()] = "",
+        mode: Annotated[Mode, Form()] = Mode.INVESTIGATE,
+        poc: Annotated[bool, Form()] = True,
+        case_id: Annotated[str | None, Form()] = None,
+        files: list[UploadFile] = File(default=[]),  # noqa: B008
+    ):
+        if service.engine is None:
+            raise CaseError("no model is configured: new cases cannot be investigated")
+        if case_id is not None:
+            import re
+
+            if not re.match(_CASE_ID_RE, case_id):
+                raise HTTPException(422, f"invalid case_id: {case_id!r}")
+        if not claim.strip() and not files:
+            raise HTTPException(422, "describe the claim to investigate or attach at least one readable document")
+        prepared, errors = await _validate_uploads(files, claim=claim)
+        if errors:
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "detail": "; ".join(f"{e.filename}: {e.detail}" for e in errors),
+                    "errors": [e.to_dict() for e in errors],
+                },
+            )
+        effective_claim = claim.strip() or derive_claim_from_documents([(p.filename, p.text) for p in prepared])
+        opened = service.open(
+            effective_claim,
+            by=user,
+            mode=mode,
+            poc=poc,
+            case_id=case_id,
+            attachments=prepared,
+        )
+        return views.overview(opened)
+
+    @app.post("/api/cases/{case_id}/documents/upload", status_code=201)
+    async def upload_case_documents(
+        case_id: str,
+        user: User,
+        files: list[UploadFile] = File(...),  # noqa: B008
+    ):
+        c = case(case_id)
+        if c.restored:
+            raise CaseError(f"case {case_id} was restored from storage and is read-only")
+        if not files:
+            raise HTTPException(422, "attach at least one file")
+        store = c.workspace.store if c.workspace is not None else (
+            service.engine.store.for_case(c.id) if service.engine else None
+        )
+        existing_hashes = {d.raw_sha256 for d in store.documents.values()} if store else set()
+        prepared, errors = await _validate_uploads(files, claim=c.claim, existing_hashes=existing_hashes)
+        if errors:
+            for e in errors:
+                c.ledger.append("attachment_rejected", user, filename=e.filename, code=e.code.value, detail=e.detail)
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "detail": "; ".join(f"{e.filename}: {e.detail}" for e in errors),
+                    "errors": [e.to_dict() for e in errors],
+                },
+            )
+        service.attach_documents(case_id, prepared, by=user)
+        return views.documents(case(case_id))
+
     @app.get("/api/cases/{case_id}")
     def get_case(case_id: str) -> dict:
         return views.overview(case(case_id))
@@ -145,6 +258,10 @@ def create_app(service: CaseService, cors_origins: list[str] | None = None, hear
     @app.post("/api/cases/{case_id}/stop", status_code=202)
     def stop(case_id: str, user: User) -> dict:
         return views.overview(service.stop(case_id, by=user))
+
+    @app.post("/api/cases/{case_id}/relaunch", status_code=202)
+    def relaunch(case_id: str, user: User, body: Decision | None = None) -> dict:
+        return views.overview(service.relaunch(case_id, by=user, note=body.note if body else ""))
 
     @app.post("/api/cases/{case_id}/suspicions/{suspicion_id}/scope")
     def decide_scope(case_id: str, suspicion_id: str, body: ScopeDecision, user: User) -> dict:

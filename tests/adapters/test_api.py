@@ -159,6 +159,65 @@ def test_a_run_s_rounds_are_in_its_history(store):
     assert h["stop_explained"] == "the round limit was reached with work still open"
 
 
+def test_new_case_does_not_inherit_replayed_fixture_documents(store):
+    """Opening a fresh case after replaying STEG must show zero documents and zero retcon alerts."""
+    from caligula.adapters.persistence.ledger_jsonl import JsonlLedger
+    from caligula.application.cases.service import CaseService, Engine
+    from caligula.application.investigation.team import InvestigationTeam, Specialist
+    from support import ScriptedAnalyst, scripted_team
+
+    def new_team(on_event):
+        return InvestigationTeam(
+            runner=scripted_team({}),
+            analyst=ScriptedAnalyst(),
+            specialists=[Specialist("official", ["list_tasks"], False)],
+            web_search=False,
+            on_event=on_event,
+        )
+
+    engine = Engine(analyst=ScriptedAnalyst(), new_team=new_team, store=store)
+    service = CaseService(engine, new_ledger=lambda cid: JsonlLedger(), background=lambda work: work())
+    replayed = service.add_reviewed(case_workspace(FIXTURE, store), CLAIM, by="replay")
+    client = TestClient(create_app(service))
+
+    assert len(client.get(f"/api/cases/{replayed.id}/documents").json()["documents"]) == 17
+    opened = client.post("/api/cases", json={"claim": "Budget claim in Egypt", "case_id": "EGY-1"}, headers=AMIRA).json()
+    assert opened["counts"]["documents"] == 0
+    assert client.get("/api/cases/EGY-1/documents").json()["documents"] == []
+    assert [e for e in client.get("/api/cases/EGY-1/timeline").json()["events"] if e["type"] == "rewrite"] == []
+
+
+def test_prepare_emits_factual_phase_events_and_failed_case_relaunches(store):
+    """Granular intake/decompose/plan phases are emitted, and a failed case relaunches via API."""
+    from caligula.application.cases.service import CaseStatus
+
+    scripts = {}
+    client, service = live(store, scripts)
+    client.post("/api/cases", json={"claim": CLAIM, "case_id": "C-FAIL"}, headers=AMIRA)
+    events = client.get("/api/cases/C-FAIL/events").json()
+    phases = [e["data"]["phase"] for e in events if e["kind"] == "phase"]
+    assert phases == ["intake", "decompose", "plan"]
+
+    # Simulate failure before execution and verify relaunch works via POST /relaunch.
+    case = service.get("C-FAIL")
+    case.plan = None
+    case.workspace = None
+    case.status = CaseStatus.FAILED
+    case.note = "upstream timeout"
+
+    res = client.post("/api/cases/C-FAIL/relaunch", headers=AMIRA, json={"note": "retry after timeout"})
+    assert res.status_code == 202
+    after = client.get("/api/cases/C-FAIL").json()
+    assert after["status"] == "awaiting_plan_approval"
+    assert after["assessment"] is None
+    assert client.get("/api/cases/C-FAIL/analysis").json()["sections"] == []
+
+    # Report never prints raw snake_case claim_type or empty dangling Evidence heading.
+    report = client.get("/api/cases/C-FAIL/report").text
+    assert "*corruption_procurement*" not in report
+    assert "_No evidence recorded yet._" in report
+
+
 def test_the_built_interface_is_served_at_the_root(store, tmp_path):
     (tmp_path / "assets").mkdir()
     (tmp_path / "index.html").write_text("<div id=root></div>")
