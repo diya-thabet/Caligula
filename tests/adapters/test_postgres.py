@@ -56,3 +56,21 @@ def test_the_repository_reopens_a_connection_the_server_dropped(pg):
     assert pg.get("kept").id == "kept"
     add_doc(pg, "after", "rectificatif publié")
     assert {d.id for d in pg.repository.documents.values()} == {"kept", "after"}
+
+
+def test_cases_are_isolated_in_postgres(pg):
+    """Documents ingested under one case never leak into another case's listing, lookup, or search."""
+    case_a = pg.for_case("CASE-A")
+    case_b = pg.for_case("CASE-B")
+    add_doc(case_a, "doc_1", "Marché n° 2026-017 attribué par gré à gré")
+    assert list(case_a.documents) == ["doc_1"]
+    assert list(case_b.documents) == []
+    assert case_b.get("doc_1") is None
+    assert case_b.search("marché 2026-017") == []
+    # Case B can independently store a document with the same doc_id without colliding.
+    add_doc(case_b, "doc_1", "الموازنة العامة في مصر مخصصات الحماية الاجتماعية")
+    assert list(case_b.documents) == ["doc_1"]
+    assert "الموازنة" in case_b.get("doc_1").text
+    assert "Marché" in case_a.get("doc_1").text
+    assert [h.doc_id for h in case_b.search("الموازنة العامة")] == ["doc_1"]
+    assert case_a.search("الموازنة العامة") == []

@@ -29,12 +29,35 @@ def _vec(values: list[float]) -> str:
 
 
 class PostgresDocumentRepository:
-    def __init__(self, dsn: str, embedder: Embedder | None = None, pool_size: int = 16):
+    def __init__(
+        self,
+        dsn: str,
+        embedder: Embedder | None = None,
+        pool_size: int = 16,
+        case_id: str | None = None,
+        _shared_pool: queue.LifoQueue[psycopg.Connection] | None = None,
+        _shared_conn: psycopg.Connection | None = None,
+    ):
         self.embedder = embedder or HashingEmbedder()
         self.dsn = dsn
-        self._pool: queue.LifoQueue[psycopg.Connection] = queue.LifoQueue(maxsize=pool_size)
-        self._conn = self._connect()
-        self._pool.put(self._conn)
+        self.case_id = case_id
+        if _shared_pool is not None:
+            self._pool = _shared_pool
+            self._conn = _shared_conn if _shared_conn is not None else self._connect()
+        else:
+            self._pool = queue.LifoQueue(maxsize=pool_size)
+            self._conn = self._connect()
+            self._pool.put(self._conn)
+
+    def for_case(self, case_id: str) -> PostgresDocumentRepository:
+        """A case-scoped view sharing this repository's connection pool."""
+        return PostgresDocumentRepository(
+            self.dsn,
+            embedder=self.embedder,
+            case_id=case_id,
+            _shared_pool=self._pool,
+            _shared_conn=self._conn,
+        )
 
     def _connect(self):
         return psycopg.connect(self.dsn, row_factory=dict_row, autocommit=True)
@@ -75,23 +98,50 @@ class PostgresDocumentRepository:
 
     def init_schema(self) -> None:
         with self.connection() as conn:
+            # Migrate pre-isolation databases that lack `case_id` before running schema.sql.
+            has_docs = conn.execute(
+                "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'documents'"
+            ).fetchone()
+            if has_docs:
+                has_case_col = conn.execute(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'case_id'"
+                ).fetchone()
+                if not has_case_col:
+                    conn.execute("ALTER TABLE documents ADD COLUMN case_id text NOT NULL DEFAULT ''")
+                    conn.execute("ALTER TABLE custody_records ADD COLUMN IF NOT EXISTS case_id text NOT NULL DEFAULT ''")
+                    conn.execute("ALTER TABLE custody_records DROP CONSTRAINT IF EXISTS custody_records_document_id_fkey")
+                    conn.execute("ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_pkey")
+                    conn.execute("ALTER TABLE documents ADD PRIMARY KEY (case_id, id)")
+                    conn.execute(
+                        "ALTER TABLE custody_records ADD CONSTRAINT custody_records_document_fkey "
+                        "FOREIGN KEY (case_id, document_id) REFERENCES documents (case_id, id)"
+                    )
+                    conn.execute("DROP INDEX IF EXISTS documents_canonical")
             conn.execute(files("caligula.adapters.persistence").joinpath("schema.sql").read_text())
 
+    def _scope(self, where: str = "TRUE", params: tuple = ()) -> tuple[str, tuple]:
+        if self.case_id is None:
+            return where, params
+        return f"case_id = %s AND ({where})", (self.case_id, *params)
+
     def add(self, doc: Document) -> None:
+        cid = self.case_id or ""
         with self.connection() as conn:
             conn.execute(
-                f"INSERT INTO documents ({_COLUMNS}, embedding) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector)",
+                f"INSERT INTO documents (case_id, {_COLUMNS}, embedding) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector)",
                 (
-                    doc.id, doc.canonical_url, doc.url, doc.source_kind.value, doc.publisher, doc.title,
+                    cid, doc.id, doc.canonical_url, doc.url, doc.source_kind.value, doc.publisher, doc.title,
                     doc.published_at, doc.observed_at, doc.raw_sha256, doc.text_sha256, doc.text,
                     doc.extraction, doc.cites, doc.derived_from, _vec(self.embedder.embed(f"{doc.title} {doc.text}")),
                 ),
             )
 
     def _rows(self, where: str = "TRUE", params: tuple = ()) -> list[Document]:
+        scoped_where, scoped_params = self._scope(where, params)
         with self.connection() as conn:
-            rows = conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE {where}", params).fetchall()
+            rows = conn.execute(f"SELECT {_COLUMNS} FROM documents WHERE {scoped_where}", scoped_params).fetchall()
         return [Document.model_validate(r) for r in rows]
 
     def get(self, doc_id: str) -> Document | None:
@@ -106,8 +156,15 @@ class PostgresDocumentRepository:
         return sorted(self._rows("canonical_url = %s", (canonical_url,)), key=lambda d: d.observed_at)
 
     def canonical_urls(self) -> list[str]:
+        scoped_where, scoped_params = self._scope()
         with self.connection() as conn:
-            return [r["canonical_url"] for r in conn.execute("SELECT DISTINCT canonical_url FROM documents")]
+            return [
+                r["canonical_url"]
+                for r in conn.execute(
+                    f"SELECT DISTINCT canonical_url FROM documents WHERE {scoped_where}",
+                    scoped_params,
+                )
+            ]
 
     def search(
         self,
@@ -117,11 +174,13 @@ class PostgresDocumentRepository:
         observed_after: datetime | None = None,
         observed_before: datetime | None = None,
     ) -> list[SearchHit]:
-        filters = "(%(kinds)s::text[] IS NULL OR source_kind = ANY(%(kinds)s)) " \
+        filters = "(%(case_id)s::text IS NULL OR case_id = %(case_id)s) " \
+                  "AND (%(kinds)s::text[] IS NULL OR source_kind = ANY(%(kinds)s)) " \
                   "AND (%(after)s::timestamptz IS NULL OR observed_at >= %(after)s) " \
                   "AND (%(before)s::timestamptz IS NULL OR observed_at <= %(before)s)"
         norm_query = normalize_text(query)
         params = {
+            "case_id": self.case_id,
             "q": f"{query} {norm_query}".strip(),
             "kinds": [k_.value for k_ in kinds] if kinds else None,
             "after": observed_after,

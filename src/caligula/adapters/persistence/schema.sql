@@ -1,10 +1,12 @@
 -- Caligula evidence store (PostgreSQL 16 + pgvector).
--- Documents are append-only: a changed page is a new row sharing canonical_url.
+-- Documents are append-only and scoped per case (`case_id`): a changed page is a new row
+-- sharing (case_id, canonical_url).
 
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE IF NOT EXISTS documents (
-    id             text PRIMARY KEY,
+    case_id        text NOT NULL DEFAULT '',
+    id             text NOT NULL,
     canonical_url  text NOT NULL,
     url            text NOT NULL,
     source_kind    text NOT NULL,
@@ -21,9 +23,10 @@ CREATE TABLE IF NOT EXISTS documents (
     -- 'simple' keeps Arabic and French tokens as-is (no language-specific stemming).
     tsv            tsvector GENERATED ALWAYS AS (to_tsvector('simple', title || ' ' || text)) STORED,
     embedding      vector(256),
-    ingested_at    timestamptz NOT NULL DEFAULT now()
+    ingested_at    timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (case_id, id)
 );
-CREATE INDEX IF NOT EXISTS documents_canonical ON documents (canonical_url, observed_at);
+CREATE INDEX IF NOT EXISTS documents_canonical ON documents (case_id, canonical_url, observed_at);
 CREATE INDEX IF NOT EXISTS documents_tsv ON documents USING gin (tsv);
 CREATE INDEX IF NOT EXISTS documents_text_sha ON documents (text_sha256);
 
@@ -38,10 +41,12 @@ CREATE TRIGGER documents_no_update BEFORE UPDATE OR DELETE ON documents
 -- Restricted: contributor metadata (GPS, device). Grant to reviewers only.
 CREATE TABLE IF NOT EXISTS custody_records (
     original_sha256 char(64) PRIMARY KEY,
-    document_id     text REFERENCES documents (id),
+    case_id         text NOT NULL DEFAULT '',
+    document_id     text,
     received_at     timestamptz NOT NULL,
     metadata        jsonb NOT NULL DEFAULT '{}',
-    gps             jsonb
+    gps             jsonb,
+    FOREIGN KEY (case_id, document_id) REFERENCES documents (case_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS investigations (

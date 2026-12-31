@@ -21,6 +21,17 @@ class EvidenceStore:
         self.repository = repository
         self.blobs = blobs
 
+    @property
+    def case_id(self) -> str | None:
+        return getattr(self.repository, "case_id", None)
+
+    def for_case(self, case_id: str) -> EvidenceStore:
+        """A case-scoped view of this store sharing the same content-addressed blobs."""
+        scoper = getattr(self.repository, "for_case", None)
+        if scoper is None:
+            return self
+        return EvidenceStore(scoper(case_id), self.blobs)
+
     def add(
         self,
         *,

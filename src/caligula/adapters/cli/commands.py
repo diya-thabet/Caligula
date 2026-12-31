@@ -53,7 +53,7 @@ def investigate(args: argparse.Namespace) -> int:
     if not admission.proceed:
         return 2 if decision.decision == Decision.REFUSE else 3
 
-    store = open_store(args.db, args.blobs)
+    store = open_store(args.db, args.blobs).for_case(args.id)
     if args.case_dir:
         load_case(args.case_dir, store)
     mode = Mode(args.mode)

@@ -191,6 +191,9 @@ edit for amounts and dates.
 - For every expected record listed under a sub-claim, one task that searches \
 the named register for it, with expectation_id set to the record's id \
 (e.g. "C5.E1"); code adds any you leave out.
+- Write each task's objective in the language of the allegation (Arabic, \
+French or English); keep search queries in the language(s) of the target \
+sources.
 - budget_weights: relative effort per specialist for this kind of case."""
 
 

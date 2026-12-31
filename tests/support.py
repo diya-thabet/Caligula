@@ -190,13 +190,27 @@ class ScriptedAnalyst:
                          budget_weights=[BudgetWeight(specialist="official", weight=1.0)])
 
 
+class _FixturePreloadingStore:
+    """Test helper: scopes every case cleanly, preloading FIXTURE into each scripted case's store."""
+
+    def __init__(self, base):
+        self._base = base
+
+    def for_case(self, case_id: str):
+        scoped = self._base.for_case(case_id)
+        load_case(FIXTURE, scoped)
+        return scoped
+
+    def __getattr__(self, name):
+        return getattr(self._base, name)
+
+
 def scripted_cases(store, scripts=None, specialists=None, background=None, repository=None, **team_kw):
     """A CaseService on the scripted analyst and scripted agents; work runs inline unless
     `background` says otherwise. Returns (service, runner records)."""
     from caligula.application.cases.service import CaseService, Engine
     from caligula.application.investigation.team import InvestigationTeam, Specialist
 
-    load_case(FIXTURE, store)
     record = {}
     collect = ["list_tasks", "complete_task", "search_evidence", "record_evidence", "report"]
     team = specialists or [Specialist("official", collect, False), Specialist("web_news", collect, False)]
@@ -206,7 +220,7 @@ def scripted_cases(store, scripts=None, specialists=None, background=None, repos
                                  specialists=team, web_search=False, on_event=on_event,
                                  **({"max_rounds": 1} | team_kw))
 
-    engine = Engine(analyst=ScriptedAnalyst(), new_team=new_team, store=store)
+    engine = Engine(analyst=ScriptedAnalyst(), new_team=new_team, store=_FixturePreloadingStore(store))
     service = CaseService(engine, new_ledger=lambda case_id: JsonlLedger(),
                           background=background or (lambda work: work()), repository=repository)
     return service, record

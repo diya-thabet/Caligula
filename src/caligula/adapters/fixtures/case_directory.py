@@ -92,8 +92,11 @@ def run_case(
 
 def case_workspace(case_dir: Path, store: EvidenceStore) -> Workspace:
     """The recorded case as a workspace (for reports on offline runs)."""
-    r = recorded_readings(load_case(case_dir, store))
-    ws = Workspace(store=store, allegation=r.allegation, mode=Mode.INVESTIGATE, ledger=JsonlLedger())
+    raw_case = json.loads((case_dir / "case.json").read_text(encoding="utf-8"))
+    case_id = raw_case["allegation"]["id"]
+    scoped = store.for_case(case_id) if store.case_id is None else store
+    r = recorded_readings(load_case(case_dir, scoped))
+    ws = Workspace(store=scoped, allegation=r.allegation, mode=Mode.INVESTIGATE, ledger=JsonlLedger())
     for item in [*r.edges, *r.figures, *r.absences]:
         ws.record(item, "recorded")
     return ws
