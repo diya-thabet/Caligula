@@ -131,3 +131,48 @@ def test_without_a_model_cases_can_only_be_imported(store):
     case = service.add_reviewed(ws, CLAIM, by="replay")
     assert case.status == CaseStatus.IN_REVIEW and case.verdict.verdict == "high_suspicion"
     assert service.list() == [case]
+
+
+def test_restore_guards_approve_legal_shares_event_log_and_does_not_duplicate_failed(store):
+    from datetime import UTC, datetime
+
+    from caligula.application.cases.snapshot import snapshot_of
+    from caligula.domain.model.intake import Decision
+
+    service, _ = scripted_cases(store)
+    held = service.open("Commissions were paid offshore on the 2026-017 contract.", by="a", poc=False, case_id="C-L")
+    assert held.status == CaseStatus.AWAITING_LEGAL_REVIEW
+    snap = snapshot_of(held, held.workspace)
+
+    rebuilt, _ = scripted_cases(store, clock=lambda: datetime(2026, 9, 1, tzinfo=UTC))
+    [restored] = rebuilt.hydrate([snap], store)
+    assert restored.decision.decision is Decision.LEGAL_REVIEW
+    with pytest.raises(CaseError, match="read-only"):
+        rebuilt.approve_legal("C-L", by="Maître Fictive")
+
+    # An in-flight snapshot restores as FAILED once, preserving earlier tool timestamps on replay.
+    live, _ = scripted_cases(store)
+    c = live.open(CLAIM, by="a", case_id="C-RUN")
+    c.status = CaseStatus.RUNNING
+    c.workspace.log("official", "search_evidence", {"query": "q"}, "ok")
+    run_snap = snapshot_of(c, c.workspace)
+    run_snap.updated_at = "2026-08-01T10:00:00+00:00"
+    rebuilt2, _ = scripted_cases(store, clock=lambda: datetime(2026, 9, 1, tzinfo=UTC))
+    [failed] = rebuilt2.hydrate([run_snap], store)
+    failed_events = [e for e in failed.events.since(0) if e.kind == "status" and e.data["status"] == "failed"]
+    assert len(failed_events) == 1
+    tool_events = [e for e in failed.events.since(0) if e.kind == "tool"]
+    assert tool_events and tool_events[0].at == datetime(2026, 8, 1, 10, 0, tzinfo=UTC)
+    assert any(e.kind == "audit" and e.data["action"] == "failure" for e in failed.events.since(0))
+
+
+def test_decide_scope_blocked_after_sign_off(store):
+    scripts = {}
+    service, _ = scripted_cases(store, scripts)
+    service.open(CLAIM, by="a", case_id="C-SIGNED")
+    scripts[("official", 1)] = official_collects()
+    scripts[("reviewer", 1)] = reviewer_accepts(service, "C-SIGNED")
+    service.approve_plan("C-SIGNED", by="a")
+    service.sign_off("C-SIGNED", by="Sonia")
+    with pytest.raises(CaseError, match="approved"):
+        service.decide_scope("C-SIGNED", "S1", approve=True, by="Lawyer")

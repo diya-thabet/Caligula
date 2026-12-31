@@ -129,3 +129,21 @@ def test_near_the_end_of_the_budget_not_found_is_accepted_but_flagged(store):
     agent = {t.__name__: t for t in build_tools(ws, AgentContext(name="official", budget=2), NAMES)}
     agent["complete_task"](task_id=task.id, outcome="not_found", note="nothing")
     assert task.note == "nothing [only 0 search(es): budget nearly spent]"
+
+
+def test_naive_iso_plan_window_does_not_break_expected_record_not_found(store):
+    ws = workspace(store, review_required=True)
+    expect_tender_notice(ws)
+    plan = normalize_plan(
+        PlanDraft(entities=[], window_start="2025-01-01", window_end="2026-02-15", tasks=[], budget_weights=[]),
+        ws.allegation,
+        50,
+    )
+    assert plan.window[0].tzinfo == UTC and plan.window[1].tzinfo == UTC
+    ws.window = plan.window
+    task = ws.add_task(specialist="official", objective="Find notice", subclaim_ids=["C5"],
+                       queries=["extension centrale"], expectation_id="C5.E1")
+    official = tools(ws, "official")
+    search_hard(official, task)
+    out = official["complete_task"](task_id=task.id, outcome="not_found", note="empty", doc_ids=["tuneps_search"])
+    assert "Absence recorded: Proposed as P1" in out

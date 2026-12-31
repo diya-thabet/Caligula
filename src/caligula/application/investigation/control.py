@@ -26,7 +26,8 @@ class RunControl:
         return self._stopped.is_set()
 
     def pause(self) -> None:
-        self._running.clear()
+        if not self._stopped.is_set():
+            self._running.clear()
 
     def resume(self) -> None:
         self._running.set()
@@ -37,6 +38,6 @@ class RunControl:
 
     def checkpoint(self, poll: float = 0.5) -> bool:
         """Wait while paused. Returns False once the run is stopped."""
-        while not self._running.wait(poll):
+        while not self._stopped.is_set() and not self._running.wait(poll):
             pass
         return not self.stopped

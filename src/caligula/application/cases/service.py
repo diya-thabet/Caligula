@@ -14,6 +14,7 @@ run in the background; their progress is published on the case's events.
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -36,6 +37,8 @@ from caligula.domain.model.attribution import AttributionReport
 from caligula.domain.model.claims import Allegation
 from caligula.domain.model.intake import Decision, Intake, IntakeDecision
 from caligula.domain.model.verdict import Verdict
+
+logger = logging.getLogger(__name__)
 
 
 class CaseStatus(StrEnum):
@@ -139,7 +142,8 @@ class CaseService:
         return case
 
     def list(self) -> list[Case]:
-        return sorted(self.cases.values(), key=lambda c: c.created_at, reverse=True)
+        with self.lock:
+            return sorted(self.cases.values(), key=lambda c: c.created_at, reverse=True)
 
     # --- lifecycle ----------------------------------------------------------------
 
@@ -164,9 +168,11 @@ class CaseService:
         return case
 
     def approve_legal(self, case_id: str, by: str, note: str = "") -> Case:
-        case = self._expect(case_id, CaseStatus.AWAITING_LEGAL_REVIEW)
-        case.ledger.append("legal_approval", by, case_id=case.id, scope=case.claim, note=note)
-        self._status(case, CaseStatus.PREPARING, f"scope approved by {by}")
+        self._engine()
+        with self.lock:
+            case = self._expect_work(case_id, CaseStatus.AWAITING_LEGAL_REVIEW)
+            case.ledger.append("legal_approval", by, case_id=case.id, scope=case.claim, note=note)
+            self._status(case, CaseStatus.PREPARING, f"scope approved by {by}")
         self._run(case, lambda: self._prepare(case, f"scope approved by {by}"))
         return case
 
@@ -174,17 +180,19 @@ class CaseService:
         """Replace the planned tasks. Code checks the edit as it checks the planner's draft, so
         the guarantees hold (two kinds of source per core sub-claim, a test per innocent
         explanation, a search per expected record); what it re-adds is listed in plan.fixes."""
-        case = self._expect_work(case_id, CaseStatus.AWAITING_PLAN_APPROVAL)
-        case.draft = case.draft.model_copy(update={"tasks": tasks})
-        case.plan = self._normalize(case)
-        case.ledger.append("plan_edited", by, tasks=len(tasks), fixes=case.plan.fixes)
-        self._status(case, CaseStatus.AWAITING_PLAN_APPROVAL, f"plan edited by {by}")
+        with self.lock:
+            case = self._expect_work(case_id, CaseStatus.AWAITING_PLAN_APPROVAL)
+            case.draft = case.draft.model_copy(update={"tasks": tasks})
+            case.plan = self._normalize(case)
+            case.ledger.append("plan_edited", by, tasks=len(tasks), fixes=case.plan.fixes)
+            self._status(case, CaseStatus.AWAITING_PLAN_APPROVAL, f"plan edited by {by}")
         return case
 
     def approve_plan(self, case_id: str, by: str) -> Case:
-        case = self._expect_work(case_id, CaseStatus.AWAITING_PLAN_APPROVAL)
-        case.ledger.append("plan_approved", by, tasks=[t.id for t in case.plan.tasks], budgets=case.plan.budgets)
-        self._status(case, CaseStatus.RUNNING, f"plan approved by {by}")
+        with self.lock:
+            case = self._expect_work(case_id, CaseStatus.AWAITING_PLAN_APPROVAL)
+            case.ledger.append("plan_approved", by, tasks=[t.id for t in case.plan.tasks], budgets=case.plan.budgets)
+            self._status(case, CaseStatus.RUNNING, f"plan approved by {by}")
 
         def work() -> None:
             result = case.team.run(case.workspace, plan=case.plan)
@@ -195,48 +203,52 @@ class CaseService:
         return case
 
     def pause(self, case_id: str, by: str) -> Case:
-        case = self._expect_work(case_id, CaseStatus.RUNNING)
-        case.workspace.control.pause()
-        case.ledger.append("paused", by)
-        self._status(case, CaseStatus.PAUSED, f"paused by {by}")
+        with self.lock:
+            case = self._expect_work(case_id, CaseStatus.RUNNING)
+            case.workspace.control.pause()
+            case.ledger.append("paused", by)
+            self._status(case, CaseStatus.PAUSED, f"paused by {by}")
         return case
 
     def resume(self, case_id: str, by: str) -> Case:
-        case = self._expect_work(case_id, CaseStatus.PAUSED)
-        case.ledger.append("resumed", by)
-        self._status(case, CaseStatus.RUNNING, f"resumed by {by}")
-        case.workspace.control.resume()
+        with self.lock:
+            case = self._expect_work(case_id, CaseStatus.PAUSED)
+            case.ledger.append("resumed", by)
+            self._status(case, CaseStatus.RUNNING, f"resumed by {by}")
+            case.workspace.control.resume()
         return case
 
     def stop(self, case_id: str, by: str) -> Case:
-        case = self._expect_work(case_id, CaseStatus.RUNNING, CaseStatus.PAUSED)
-        case.ledger.append("stop_requested", by)
-        case.workspace.control.stop()
-        if case.status == CaseStatus.PAUSED:
-            self._status(case, CaseStatus.RUNNING, f"stopping, requested by {by}")
+        with self.lock:
+            case = self._expect_work(case_id, CaseStatus.RUNNING, CaseStatus.PAUSED)
+            case.ledger.append("stop_requested", by)
+            case.workspace.control.stop()
+            if case.status == CaseStatus.PAUSED:
+                self._status(case, CaseStatus.RUNNING, f"stopping, requested by {by}")
         return case
 
     def decide_scope(self, case_id: str, suspicion_id: str, approve: bool, by: str, note: str = "") -> Suspicion:
-        case = self.get(case_id)
-        if case.restored:
-            raise CaseError(f"case {case_id} was restored from storage and is read-only; "
-                            "its findings are kept as they were")
-        if case.workspace is None:
-            raise CaseError("this case has no investigation yet")
-        try:
-            suspicion = case.workspace.decide_scope(suspicion_id, approve, by, note)
-        except ValueError as exc:
-            raise CaseError(str(exc)) from exc
+        with self.lock:
+            case = self._expect_work(case_id, CaseStatus.RUNNING, CaseStatus.PAUSED, CaseStatus.IN_REVIEW)
+            if case.workspace is None:
+                raise CaseError("this case has no investigation yet")
+            try:
+                suspicion = case.workspace.decide_scope(suspicion_id, approve, by, note)
+            except ValueError as exc:
+                raise CaseError(str(exc)) from exc
+            if case.status == CaseStatus.IN_REVIEW:
+                case.verdict = case.workspace.verdict()
         self._persist(case)
         return suspicion
 
     def sign_off(self, case_id: str, by: str, note: str = "") -> Case:
         """A named person approves the case file as it stands; nothing is approved by default."""
-        case = self._expect_work(case_id, CaseStatus.IN_REVIEW)
-        case.sign_off = SignOff(by, self.clock(), note)
-        case.ledger.append("sign_off", by, case_id=case.id, verdict=case.verdict.verdict if case.verdict else None,
-                           ledger_head=case.ledger.head, note=note)
-        self._status(case, CaseStatus.APPROVED, f"approved by {by}")
+        with self.lock:
+            case = self._expect_work(case_id, CaseStatus.IN_REVIEW)
+            case.sign_off = SignOff(by, self.clock(), note)
+            case.ledger.append("sign_off", by, case_id=case.id, verdict=case.verdict.verdict if case.verdict else None,
+                               ledger_head=case.ledger.head, note=note)
+            self._status(case, CaseStatus.APPROVED, f"approved by {by}")
         return case
 
     def add_reviewed(self, ws: Workspace, claim: str, by: str, review: str | None = None) -> Case:
@@ -282,13 +294,19 @@ class CaseService:
         a snapshot that disagrees with its own evidence is a problem to see, not hide."""
         updated = as_datetime(s.updated_at)
         ledger = self.new_ledger(s.id)
+        events = EventLog(self.clock, seed_at=updated)
+        decision = (
+            IntakeDecision(decision=Decision(s.decision["decision"]), reasons=list(s.decision.get("reasons", [])))
+            if s.decision
+            else None
+        )
         case = Case(
             id=s.id, claim=s.claim, mode=Mode(s.mode), poc=s.poc, created_by=s.created_by,
             created_at=as_datetime(s.created_at) or self.clock(),
-            ledger=ObservedLedger(ledger, EventLog(self.clock, seed_at=updated)),
-            events=EventLog(self.clock, seed_at=updated), status=CaseStatus(s.status), note=s.note,
+            ledger=ObservedLedger(ledger, events),
+            events=events, status=CaseStatus(s.status), note=s.note,
             intake=Intake.model_validate(s.intake) if s.intake else None,
-            decision=IntakeDecision(**s.decision) if s.decision else None,
+            decision=decision,
             allegation=Allegation.model_validate(s.allegation) if s.allegation else None,
             added_by_code=list(s.added_by_code), review=s.review,
             sign_off=_sign_off(s.sign_off),
@@ -296,15 +314,23 @@ class CaseService:
         )
         self.cases[case.id] = case
 
+        attribution = AttributionReport.model_validate(s.attribution) if s.attribution else None
         if case.allegation is not None:
             ws = Workspace(store=store, allegation=case.allegation, mode=case.mode,
                            ledger=case.ledger, poc=case.poc)
             workspace_from_dict(ws, s.workspace or {})
+            ws.attribution = attribution
             case.workspace = ws
             case.verdict = ws.verdict()
         case.draft = PlanDraft.model_validate(s.plan) if s.plan and "budget_weights" in s.plan else None
         if s.plan and "budgets" in s.plan:
             case.plan = _plan_from_dict(s.plan)
+
+        if s.result:
+            case.result = _result_from_dict(s.result, case.verdict, attribution, review=case.review,
+                                            trace=list(case.workspace.trace) if case.workspace else None)
+
+        self._replay_events(case, ledger, written=updated)
 
         if case.status in (CaseStatus.RUNNING, CaseStatus.PAUSED, CaseStatus.PREPARING):
             # In flight when the process died: record that plainly instead of continuing
@@ -314,21 +340,16 @@ class CaseService:
             self._status(case, CaseStatus.FAILED, "interrupted by a restart")
             case.restored = True
 
-        if s.result:
-            case.result = _result_from_dict(s.result, case.verdict,
-                                            AttributionReport.model_validate(s.attribution) if s.attribution else None)
-
-        self._replay_events(case, ledger)
         return case
 
-    def _replay_events(self, case: Case, ledger: Ledger) -> None:
+    def _replay_events(self, case: Case, ledger: Ledger, written: datetime | None = None) -> None:
         """Rebuild the live view's history: status changes, ledger echoes, then tool calls.
 
         Each event keeps the time it actually happened. Tool calls carry no timestamp of
         their own, so they are stamped with the moment the case was written -- not with
         the time of the restart, which would make a three-day-old case look three seconds old.
         """
-        written = case.events.last_at
+        written = written or case.events.last_at
         history: list[tuple[datetime, str, dict]] = []
         for entry in case.status_history:
             at = as_datetime(entry.get("at"))
@@ -350,7 +371,11 @@ class CaseService:
     def _unreadable(self, s: CaseSnapshot, exc: Exception) -> Case:
         """A snapshot this build cannot read: kept visible as a failure, ledger intact."""
         events = EventLog(self.clock)
-        case = Case(id=s.id, claim=s.claim, mode=Mode(s.mode), poc=s.poc, created_by=s.created_by,
+        try:
+            mode = Mode(s.mode)
+        except ValueError:
+            mode = Mode.INVESTIGATE
+        case = Case(id=s.id, claim=s.claim, mode=mode, poc=s.poc, created_by=s.created_by,
                     created_at=as_datetime(s.created_at) or self.clock(),
                     ledger=ObservedLedger(self.new_ledger(s.id), events), events=events,
                     status=CaseStatus.FAILED, restored=True,
@@ -439,7 +464,7 @@ class CaseService:
         try:
             self.repository.save(snapshot_of(case, case.workspace, self.origin))
         except Exception:  # a store problem must not take the investigation down
-            pass
+            logger.warning("failed to persist case %s", case.id, exc_info=True)
 
     def _run(self, case: Case, work: Callable[[], None]) -> None:
         def guarded() -> None:
@@ -457,19 +482,24 @@ def _plan_from_dict(data: dict) -> Plan:
     window = data.get("window") or [None, None]
     return Plan(
         entities=[EntityHint.model_validate(e) for e in data.get("entities", [])],
-        window=(datetime.fromisoformat(window[0]) if window[0] else None,
-                datetime.fromisoformat(window[1]) if window[1] else None),
+        window=(as_datetime(window[0]), as_datetime(window[1])),
         tasks=[Task.model_validate(t) for t in data.get("tasks", [])],
         budgets=dict(data.get("budgets", {})), fixes=list(data.get("fixes", [])))
 
 
-def _result_from_dict(data: dict, verdict: Verdict | None, attribution: AttributionReport | None) -> TeamResult:
+def _result_from_dict(
+    data: dict,
+    verdict: Verdict | None,
+    attribution: AttributionReport | None,
+    review: str | None = None,
+    trace: list | None = None,
+) -> TeamResult:
     return TeamResult(
-        verdict=verdict, review=None, reports={k: list(v) for k, v in (data.get("reports") or {}).items()},
+        verdict=verdict, review=review, reports={k: list(v) for k, v in (data.get("reports") or {}).items()},
         unknown_citations=list(data.get("unknown_citations", [])),
         rounds=[RoundSummary(**r) for r in data.get("rounds", [])],
         stop_reason=data.get("stop_reason", ""), plan_fixes=list(data.get("plan_fixes", [])),
-        attribution=attribution)
+        trace=trace or [], attribution=attribution)
 
 
 def _sign_off(data: dict | None) -> SignOff | None:

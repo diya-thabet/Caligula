@@ -50,42 +50,42 @@ def _item(item: Any) -> dict:
 
 def workspace_to_dict(ws: Workspace) -> dict:
     """The reasoning graph, minus the parts that cannot outlive the process."""
-    counted = ws.counted()
-    return {
-        "round": ws.round,
-        "budget": ws.budget,
-        "poc": ws.poc,
-        "review_required": ws.review_required,
-        "summary": ws.summary,
-        "params": None if ws.params == DEFAULT_PARAMS else _plain(ws.params),
-        "window": [ws.window[0].isoformat() if ws.window[0] else None,
-                   ws.window[1].isoformat() if ws.window[1] else None],
-        "evidence": [{"id": eid, "counted": eid in counted, "item": _item(item)}
-                     for eid, item in ws.evidence_ids.items()],
-        "proposals": [{"id": p.id, "by": p.by, "status": p.status.value, "note": p.note, "item": _item(p.item)}
-                      for p in ws.proposals],
-        "suspicions": [_plain(s) for s in ws.suspicions],
-        "tasks": [t.model_dump(mode="json") for t in ws.tasks],
-        "leads": [_plain(lead) for lead in ws.leads],
-        "entities": [e.model_dump(mode="json") for e in ws.entities],
-        "rejected": [_item(r) for r in ws.rejected],
-        "searches": [_plain(s) for s in ws.searches],
-        "trace": [asdict(t) for t in ws.trace],
-    }
+    with ws.lock:
+        counted = ws.counted()
+        return {
+            "round": ws.round,
+            "budget": ws.budget,
+            "poc": ws.poc,
+            "review_required": ws.review_required,
+            "summary": ws.summary,
+            "params": None if ws.params == DEFAULT_PARAMS else _plain(ws.params),
+            "window": [ws.window[0].isoformat() if ws.window[0] else None,
+                       ws.window[1].isoformat() if ws.window[1] else None],
+            "evidence": [{"id": eid, "counted": eid in counted, "item": _item(item)}
+                         for eid, item in ws.evidence_ids.items()],
+            "proposals": [{"id": p.id, "by": p.by, "status": p.status.value, "note": p.note, "item": _item(p.item)}
+                          for p in ws.proposals],
+            "suspicions": [_plain(s) for s in ws.suspicions],
+            "tasks": [t.model_dump(mode="json") for t in ws.tasks],
+            "leads": [_plain(lead) for lead in ws.leads],
+            "entities": [e.model_dump(mode="json") for e in ws.entities],
+            "rejected": [_item(r) for r in ws.rejected],
+            "searches": [_plain(s) for s in ws.searches],
+            "trace": [asdict(t) for t in ws.trace],
+        }
 
 
 def workspace_from_dict(ws: Workspace, data: dict) -> Workspace:
     """Put a stored graph back on a workspace, ids and counted sets intact."""
     ws.round = data.get("round", 1)
-    ws.budget = data.get("budget") or ws.budget
+    ws.budget = data["budget"] if data.get("budget") is not None else ws.budget
     ws.poc = bool(data.get("poc", ws.poc))
     ws.review_required = bool(data.get("review_required", ws.review_required))
     ws.summary = data.get("summary") or None
     if data.get("params"):
         ws.params = Params(**data["params"])
     window = data.get("window") or [None, None]
-    ws.window = (datetime.fromisoformat(window[0]) if window[0] else None,
-                 datetime.fromisoformat(window[1]) if window[1] else None)
+    ws.window = (as_datetime(window[0]), as_datetime(window[1]))
 
     restored: dict[str, Any] = {}
     for row in data.get("evidence", []):
@@ -193,8 +193,11 @@ def snapshot_of(case, workspace: Workspace | None, origin: str = "api") -> CaseS
         review=getattr(case, "review", None),
         summary=ws.summary if ws else None,
         verdict=case.verdict.model_dump(mode="json") if getattr(case, "verdict", None) else None,
-        attribution=(case.result.attribution.model_dump(mode="json")
-                     if getattr(case, "result", None) and case.result.attribution else None),
+        attribution=(
+            case.result.attribution.model_dump(mode="json")
+            if getattr(case, "result", None) and case.result.attribution
+            else (ws.attribution.model_dump(mode="json") if ws and ws.attribution else None)
+        ),
         result=_result_of(getattr(case, "result", None)),
         workspace=workspace_to_dict(ws) if ws else {},
         status_history=[_plain(h) for h in getattr(case, "status_history", [])],

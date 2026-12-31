@@ -15,7 +15,7 @@ a TUNEPS search that finds no tender notice is evidence of absence.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Literal
 
@@ -115,10 +115,13 @@ def round_budget(base: int, round_: int, priority_tasks: int) -> int:
 
 
 def _dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
     try:
-        return datetime.fromisoformat(value) if value else None
+        parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _expected_record_tasks(allegation: Allegation, tasks: list[Task], specialists: tuple[str, ...],
@@ -191,6 +194,8 @@ def normalize_plan(draft: PlanDraft, allegation: Allegation, total_budget: int,
 
     claims = {c.id: c for c in allegation.subclaims}
     for cid in allegation.core_subclaims:
+        if cid not in claims:
+            continue
         covering = {t.specialist for t in tasks if cid in t.subclaim_ids and t.purpose == "support"}
         for route in FALLBACK_ROUTES:
             if len(covering) >= 2:

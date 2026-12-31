@@ -29,6 +29,9 @@ def test_control_states():
     c.pause()
     threading.Timer(0.05, c.stop).start()
     assert c.checkpoint(poll=0.01) is False and c.stopped and not c.paused
+    # Calling pause() after stop() must never deadlock checkpoint().
+    c.pause()
+    assert not c.paused and c.checkpoint(poll=0.01) is False
 
 
 def test_a_stop_ends_the_agents_turn_and_the_loop(store):
