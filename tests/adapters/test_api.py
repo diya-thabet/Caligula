@@ -169,5 +169,20 @@ def test_the_built_interface_is_served_at_the_root(store, tmp_path):
     assert client.get("/cases/C-1/claims").text == "<div id=root></div>"  # the interface's own route
     assert client.get("/assets/app.js").text == "console.log(1)"
     assert client.get("/../secret.txt").text != "no"
+    assert client.get("/api").status_code == 404
     assert client.get("/api/nope").status_code == 404
     assert client.get("/api/health").json()["status"] == "ok"
+
+
+def test_path_traversal_case_id_is_rejected(store, tmp_path):
+    from caligula.adapters.cli.bootstrap import open_ledger_factory
+
+    client, _ = live(store)
+    assert client.post("/api/cases", json={"claim": CLAIM, "case_id": "../escape"}, headers=AMIRA).status_code == 422
+    assert client.post("/api/cases", json={"claim": CLAIM, "case_id": "a/b"}, headers=AMIRA).status_code == 422
+
+    factory = open_ledger_factory(None, tmp_path / "ledgers", None)
+    with pytest.raises(ValueError, match="invalid case_id"):
+        factory("../escape")
+    # Same case_id returns the same cached JsonlLedger instance.
+    assert factory("C-1") is factory("C-1")

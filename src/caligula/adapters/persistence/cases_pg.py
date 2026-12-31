@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable
+from contextlib import contextmanager
 from typing import Any
 
 from caligula.application.cases.snapshot import CaseSnapshot
@@ -24,6 +25,16 @@ _JSON = ("added_by_code", "intake", "decision", "allegation", "plan", "params", 
          "result", "workspace", "status_history", "sign_off")
 
 
+@contextmanager
+def _use_conn(connect: Callable[[], Any]):
+    obj = connect()
+    if hasattr(obj, "__enter__") and not hasattr(obj, "execute"):
+        with obj as conn:
+            yield conn
+    else:
+        yield obj
+
+
 class PostgresCaseRepository:
     def __init__(self, connect: Callable[[], Any]):
         self.connect = connect
@@ -35,21 +46,24 @@ class PostgresCaseRepository:
         marks = ", ".join(f"%({c})s" for c in _COLUMNS.split(", "))
         updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in _COLUMNS.split(", ") if c != "id")
         with self._lock:
-            conn = self.connect()
-            with conn.transaction():
-                conn.execute(
-                    f"INSERT INTO cases ({cols}) VALUES ({marks}) ON CONFLICT (id) DO UPDATE SET {updates}",
-                    {**{k: v for k, v in row.items() if k not in _JSON},
-                     **{k: json.dumps(v, ensure_ascii=False, default=str) for k, v in row.items() if k in _JSON}},
-                )
+            with _use_conn(self.connect) as conn:
+                with conn.transaction():
+                    conn.execute(
+                        f"INSERT INTO cases ({cols}) VALUES ({marks}) ON CONFLICT (id) DO UPDATE SET {updates}",
+                        {**{k: v for k, v in row.items() if k not in _JSON},
+                         **{k: (None if v is None else json.dumps(v, ensure_ascii=False, default=str))
+                            for k, v in row.items() if k in _JSON}},
+                    )
 
     def list(self) -> list[CaseSnapshot]:
         """Every stored case, newest first -- what startup restores."""
-        rows = self.connect().execute(f"SELECT {_COLUMNS} FROM cases ORDER BY created_at DESC").fetchall()
+        with _use_conn(self.connect) as conn:
+            rows = conn.execute(f"SELECT {_COLUMNS} FROM cases ORDER BY created_at DESC").fetchall()
         return [CaseSnapshot.from_row(r) for r in rows]
 
     def get(self, case_id: str) -> CaseSnapshot | None:
-        rows = self.connect().execute(f"SELECT {_COLUMNS} FROM cases WHERE id = %s", (case_id,)).fetchall()
+        with _use_conn(self.connect) as conn:
+            rows = conn.execute(f"SELECT {_COLUMNS} FROM cases WHERE id = %s", (case_id,)).fetchall()
         return CaseSnapshot.from_row(rows[0]) if rows else None
 
     def delete(self, case_id: str) -> None:

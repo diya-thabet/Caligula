@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -38,24 +39,38 @@ def open_ledger_factory(dsn: str | None, ledgers_dir: Path | None, store: Eviden
     chain would each number their entries from their own list and fork it.
     """
     repository = store.repository if store is not None else None
-    use_postgres = bool(dsn) and kind != "jsonl" and hasattr(repository, "conn")
+    has_pg = hasattr(repository, "connection") or hasattr(repository, "conn")
+    if kind == "postgres" and not (dsn and has_pg):
+        raise ValueError("--ledger-store postgres requires --db")
+    use_postgres = bool(dsn) and kind != "jsonl" and has_pg
     if use_postgres:
         from caligula.adapters.persistence.ledger_postgres import PostgresLedger
 
+        connect = repository.connection if hasattr(repository, "connection") else (lambda: repository.conn)
         held: dict[str, Ledger] = {}
+        lock = threading.Lock()
 
         def postgres_ledger(case_id: str) -> Ledger:
-            if case_id not in held:
-                held[case_id] = PostgresLedger(case_id, lambda: repository.conn)
-            return held[case_id]
+            with lock:
+                if case_id not in held:
+                    held[case_id] = PostgresLedger(case_id, connect)
+                return held[case_id]
 
         return postgres_ledger
 
-    directory = ledgers_dir or Path("ledgers")
+    directory = (ledgers_dir or Path("ledgers")).resolve()
     directory.mkdir(parents=True, exist_ok=True)
+    held_jsonl: dict[str, Ledger] = {}
+    jsonl_lock = threading.Lock()
 
     def jsonl_ledger(case_id: str) -> Ledger:
-        return JsonlLedger(directory / f"{case_id}.jsonl")
+        target = (directory / f"{case_id}.jsonl").resolve()
+        if not target.is_relative_to(directory) or target.parent != directory:
+            raise ValueError(f"invalid case_id for ledger path: {case_id!r}")
+        with jsonl_lock:
+            if case_id not in held_jsonl:
+                held_jsonl[case_id] = JsonlLedger(target)
+            return held_jsonl[case_id]
 
     return jsonl_ledger
 
@@ -63,11 +78,15 @@ def open_ledger_factory(dsn: str | None, ledgers_dir: Path | None, store: Eviden
 def open_case_repository(store: EvidenceStore | None, kind: str = "auto"):
     """Durable case store, or None to run exactly as before (nothing written)."""
     repository = store.repository if store is not None else None
-    if kind == "none" or not hasattr(repository, "conn"):
+    has_pg = hasattr(repository, "connection") or hasattr(repository, "conn")
+    if kind == "postgres" and not has_pg:
+        raise ValueError("--cases-store postgres requires --db")
+    if kind == "none" or not has_pg:
         return None
     from caligula.adapters.persistence.cases_pg import PostgresCaseRepository
 
-    return PostgresCaseRepository(lambda: repository.conn)
+    connect = repository.connection if hasattr(repository, "connection") else (lambda: repository.conn)
+    return PostgresCaseRepository(connect)
 
 
 def live_connectors(search: WebSearch | None = None) -> Connectors:

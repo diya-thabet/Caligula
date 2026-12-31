@@ -9,8 +9,10 @@ it is an identity, not yet an authentication (see docs/api.md).
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import Iterator
+import time
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import unquote
@@ -28,13 +30,14 @@ from caligula.application.investigation.plan import PlannedTask
 from caligula.application.investigation.workspace import Mode
 
 USER_HEADER = "X-Caligula-User"
+_CASE_ID_RE = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
 
 
 class OpenCase(BaseModel):
     claim: str = Field(min_length=1)
     mode: Mode = Mode.INVESTIGATE
     poc: bool = True
-    case_id: str | None = None
+    case_id: str | None = Field(default=None, pattern=_CASE_ID_RE)
 
 
 class PlanEdit(BaseModel):
@@ -222,17 +225,22 @@ def create_app(service: CaseService, cors_origins: list[str] | None = None, hear
         return [_event(e) for e in case(case_id).events.since(after)]
 
     @app.get("/api/cases/{case_id}/events/stream")
-    def stream(case_id: str, after: int = 0,
-               idle: Annotated[float | None, Query(description="close after this many idle seconds")] = None,
-               last_event_id: Annotated[str | None, Header()] = None) -> StreamingResponse:
+    async def stream(case_id: str, after: int = 0,
+                     idle: Annotated[float | None, Query(description="close after this many idle seconds")] = None,
+                     last_event_id: Annotated[str | None, Header()] = None) -> StreamingResponse:
         log = case(case_id).events
         start = int(last_event_id) if last_event_id and last_event_id.isdigit() else after
+        timeout = min(idle, heartbeat) if idle is not None else heartbeat
 
-        def generate() -> Iterator[str]:
+        async def generate() -> AsyncIterator[str]:
             seen = start
             yield "retry: 3000\n\n"
             while True:
-                batch = log.wait(seen, timeout=min(idle, heartbeat) if idle is not None else heartbeat)
+                deadline = time.monotonic() + timeout
+                batch = log.since(seen)
+                while not batch and time.monotonic() < deadline:
+                    await asyncio.sleep(min(0.05, max(0.005, deadline - time.monotonic())))
+                    batch = log.since(seen)
                 if not batch:
                     if idle is not None:
                         return
@@ -258,7 +266,7 @@ def _serve_interface(app: FastAPI, static_dir: Path) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     def interface(path: str) -> FileResponse:
-        if path.startswith("api/"):
+        if path == "api" or path.startswith("api/"):
             raise HTTPException(404, f"no API route /{path}")
         target = (root / path).resolve()
         if path and target.is_file() and target.is_relative_to(root):

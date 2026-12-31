@@ -28,6 +28,8 @@ from caligula.application.ports.sources import ExtractedText
 OCR_LANGS = "fra+eng"
 # Below this many characters per page, a PDF text layer is treated as missing.
 MIN_CHARS_PER_PAGE = 40
+SUBPROCESS_TIMEOUT = 60
+MAX_OCR_PAGES = 50
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
 HTML_SUFFIXES = {".html", ".htm", ".xhtml", ".shtml"}
@@ -45,8 +47,10 @@ _SNIFF_BYTES = 4096
 _HTML_SPACES = re.compile(r"[ \t\f\v\u00a0]+")
 
 
-def _run(args: list[str], stdin: bytes | None = None) -> str:
-    return subprocess.run(args, input=stdin, capture_output=True, check=True).stdout.decode("utf-8", "replace")
+def _run(args: list[str], stdin: bytes | None = None, timeout: int = SUBPROCESS_TIMEOUT) -> str:
+    return subprocess.run(args, input=stdin, capture_output=True, check=True, timeout=timeout).stdout.decode(
+        "utf-8", "replace"
+    )
 
 
 def _pdf_pages(raw: bytes) -> int:
@@ -57,11 +61,11 @@ def _pdf_pages(raw: bytes) -> int:
     return 1
 
 
-def extract_text(raw: bytes, filename: str = "") -> ExtractedText:
+def extract_text(raw: bytes, filename: str = "", langs: str = OCR_LANGS) -> ExtractedText:
     if raw.startswith(b"%PDF"):
-        return _from_pdf(raw)
+        return _from_pdf(raw, langs=langs)
     if Path(filename).suffix.lower() in IMAGE_SUFFIXES:
-        return ExtractedText(ocr_image(raw), "ocr")
+        return ExtractedText(ocr_image(raw, langs=langs), "ocr")
     if _looks_like_html(raw, filename):
         return ExtractedText(html_to_text(raw), "html")
     return ExtractedText(raw.decode("utf-8", "replace"), "plain")
@@ -95,11 +99,11 @@ def html_to_text(raw: bytes) -> str:
     return "\n".join(line for line in lines if line)
 
 
-def _from_pdf(raw: bytes) -> ExtractedText:
+def _from_pdf(raw: bytes, langs: str = OCR_LANGS) -> ExtractedText:
     text = _run(["pdftotext", "-layout", "-enc", "UTF-8", "-", "-"], raw)
     if len(text.strip()) >= MIN_CHARS_PER_PAGE * _pdf_pages(raw):
         return ExtractedText(text, "pdf_text")
-    return ExtractedText(ocr_pdf(raw), "ocr")
+    return ExtractedText(ocr_pdf(raw, langs=langs), "ocr")
 
 
 _LOOKALIKES = str.maketrans("OoQDIl|", "0000111")
@@ -127,11 +131,15 @@ def ocr_image(raw: bytes, langs: str = OCR_LANGS) -> str:
     return repair_ocr_digits(_run(["tesseract", "stdin", "stdout", "-l", langs], raw))
 
 
-def ocr_pdf(raw: bytes, langs: str = OCR_LANGS, dpi: int = 300) -> str:
+def ocr_pdf(raw: bytes, langs: str = OCR_LANGS, dpi: int = 300, max_pages: int = MAX_OCR_PAGES) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         pdf = Path(tmp) / "in.pdf"
         pdf.write_bytes(raw)
-        subprocess.run(["pdftoppm", "-r", str(dpi), "-png", str(pdf), str(Path(tmp) / "page")], check=True)
+        subprocess.run(
+            ["pdftoppm", "-r", str(dpi), "-l", str(max_pages), "-png", str(pdf), str(Path(tmp) / "page")],
+            check=True,
+            timeout=SUBPROCESS_TIMEOUT,
+        )
         pages = sorted(Path(tmp).glob("page*.png"))
         return "\n\f".join(ocr_image(p.read_bytes(), langs) for p in pages)
 
@@ -143,4 +151,4 @@ class PopplerTesseractExtractor:
         self.langs = langs
 
     def extract(self, raw: bytes, filename: str = "") -> ExtractedText:
-        return extract_text(raw, filename)
+        return extract_text(raw, filename, langs=self.langs)

@@ -58,7 +58,10 @@ def public_reply(result: InvestigationResult | TeamResult, mode: Mode, store: Ev
         clusters = claim.supporting_clusters if claim.status == "supported" else claim.contradicting_clusters
         for cluster in clusters:
             d = store.get(cluster[0])
-            sources.append(f"{d.publisher}, {d.observed_at:%Y-%m-%d}")
+            if d is None:
+                sources.append(cluster[0])
+            else:
+                sources.append(f"{d.publisher}, {d.observed_at:%Y-%m-%d}")
     if sources:
         lines.append(f"{t['sources']}: " + "; ".join(dict.fromkeys(sources)))
     if v.missing_evidence:

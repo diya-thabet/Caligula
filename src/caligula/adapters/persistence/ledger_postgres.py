@@ -14,12 +14,23 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
 from caligula.domain.services.ledger_chain import GENESIS, Entry, entry_hash, verify_chain
 
 _COLUMNS = "seq, at, action, actor, data, prev, hash"
+
+
+@contextmanager
+def _use_conn(connect: Callable[[], Any]):
+    obj = connect()
+    if hasattr(obj, "__enter__") and not hasattr(obj, "execute"):
+        with obj as conn:
+            yield conn
+    else:
+        yield obj
 
 
 class PostgresLedger:
@@ -36,42 +47,55 @@ class PostgresLedger:
 
     def reload(self) -> None:
         """Read the stored chain. Cheap: one indexed query."""
-        rows = self.connect().execute(
-            f"SELECT {_COLUMNS} FROM case_ledger WHERE case_id = %s ORDER BY seq", (self.case_id,)
-        ).fetchall()
         with self._lock:
+            with _use_conn(self.connect) as conn:
+                rows = conn.execute(
+                    f"SELECT {_COLUMNS} FROM case_ledger WHERE case_id = %s ORDER BY seq", (self.case_id,)
+                ).fetchall()
             self._entries = [Entry(r["seq"], r["at"], r["action"], r["actor"], r["data"], r["prev"], r["hash"])
                              for r in rows]
 
     @property
     def entries(self) -> list[Entry]:
-        return self._entries
+        with self._lock:
+            return list(self._entries)
 
     @property
     def head(self) -> str:
-        return self._entries[-1].hash if self._entries else GENESIS
+        with self._lock:
+            return self._entries[-1].hash if self._entries else GENESIS
 
     def append(self, action: str, actor: str, **data) -> Entry:
         with self._lock:
-            conn = self.connect()
-            with conn.transaction():
-                # Serialise appends to this chain, in this process and any other.
-                conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (self.case_id,))
-                tail = conn.execute(
-                    "SELECT seq, hash FROM case_ledger WHERE case_id = %s ORDER BY seq DESC LIMIT 1",
-                    (self.case_id,),
-                ).fetchone()
-                seq, prev = (tail["seq"] + 1, tail["hash"]) if tail else (0, GENESIS)
-                at = self.clock()
-                entry = Entry(seq, at, action, actor, data, prev,
-                              entry_hash(seq, at, action, actor, data, prev))
-                conn.execute(
-                    f"INSERT INTO case_ledger (case_id, {_COLUMNS}) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s)",
-                    (self.case_id, entry.seq, entry.at, entry.action, entry.actor,
-                     json.dumps(data, ensure_ascii=False, default=str), entry.prev, entry.hash),
-                )
-            self._entries.append(entry)
+            with _use_conn(self.connect) as conn:
+                with conn.transaction():
+                    # Serialise appends to this chain, in this process and any other.
+                    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (self.case_id,))
+                    tail = conn.execute(
+                        "SELECT seq, hash FROM case_ledger WHERE case_id = %s ORDER BY seq DESC LIMIT 1",
+                        (self.case_id,),
+                    ).fetchone()
+                    seq, prev = (tail["seq"] + 1, tail["hash"]) if tail else (0, GENESIS)
+                    at = self.clock()
+                    entry = Entry(seq, at, action, actor, data, prev,
+                                  entry_hash(seq, at, action, actor, data, prev))
+                    conn.execute(
+                        f"INSERT INTO case_ledger (case_id, {_COLUMNS}) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s)",
+                        (self.case_id, entry.seq, entry.at, entry.action, entry.actor,
+                         json.dumps(data, ensure_ascii=False, default=str), entry.prev, entry.hash),
+                    )
+                    if entry.seq != len(self._entries):
+                        rows = conn.execute(
+                            f"SELECT {_COLUMNS} FROM case_ledger WHERE case_id = %s ORDER BY seq", (self.case_id,)
+                        ).fetchall()
+                        self._entries = [
+                            Entry(r["seq"], r["at"], r["action"], r["actor"], r["data"], r["prev"], r["hash"])
+                            for r in rows
+                        ]
+                    else:
+                        self._entries.append(entry)
             return entry
 
     def verify(self) -> int | None:
-        return verify_chain(self._entries)
+        with self._lock:
+            return verify_chain(list(self._entries))

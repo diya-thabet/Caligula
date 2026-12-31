@@ -139,3 +139,14 @@ def test_concurrent_appends_keep_one_chain(schema):
     assert [e.seq for e in entries] == list(range(80))
     assert len({e.hash for e in entries}) == 80
     assert ledger(schema).verify() is None
+
+
+def test_cross_instance_append_reloads_missing_entries_so_verify_stays_intact(schema):
+    first = ledger(schema, "C-X")
+    second = ledger(schema, "C-X")
+    first.append("case_opened", "Amira")
+    second.append("intake", "caligula")
+    # first did not know about seq 1 yet; appending seq 2 must sync its view so verify() stays None.
+    first.append("plan_approved", "Amira")
+    assert [e.seq for e in first.entries] == [0, 1, 2]
+    assert first.verify() is None
