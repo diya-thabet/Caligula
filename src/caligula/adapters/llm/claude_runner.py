@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from functools import wraps
 
@@ -10,7 +11,7 @@ from anthropic import beta_tool
 from anthropic.lib.tools import ToolError
 
 from caligula.adapters.llm.claude_analyst import FALLBACK_BETA, MODEL
-from caligula.application.ports.llm import Tool, ToolRefusal
+from caligula.application.ports.llm import Tool, ToolRefusal, UsageRecord
 
 CONTEXT_BETA = "context-management-2025-06-27"
 WEB_SEARCH = {"type": "web_search_20260209", "name": "web_search", "max_uses": 10}
@@ -33,9 +34,11 @@ def as_claude_tool(fn: Tool):
 
 
 class ClaudeAgentRunner:
-    def __init__(self, client: anthropic.Anthropic | None = None, model: str = MODEL):
+    def __init__(self, client: anthropic.Anthropic | None = None, model: str = MODEL,
+                 on_usage: Callable[[UsageRecord], None] | None = None):
         self.client = client or anthropic.Anthropic()
         self.model = model
+        self.on_usage = on_usage
 
     def run(
         self,
@@ -52,12 +55,13 @@ class ClaudeAgentRunner:
         messages: list = [{"role": "user", "content": brief}]
         stop_reason = "no_response"
         for _ in range(MAX_PAUSE_RESTARTS + 1):
+            started = time.monotonic()
             runner = self.client.beta.messages.tool_runner(
                 model=self.model,
                 max_tokens=16000,
                 system=system,
                 tools=bound,
-                messages=messages,
+                messages=list(messages),
                 # Budgets and the wrap-up tools end the loop; this only guards against a runaway.
                 max_iterations=max_iterations,
                 betas=[FALLBACK_BETA, CONTEXT_BETA],
@@ -69,10 +73,22 @@ class ClaudeAgentRunner:
             last = None
             for message in runner:
                 last = message
+                if self.on_usage:
+                    usage = getattr(message, "usage", None)
+                    self.on_usage(UsageRecord(
+                        role="reviewer" if deep else "collector",
+                        model=self.model,
+                        input_tokens=int(getattr(usage, "input_tokens", 0) or 0),
+                        output_tokens=int(getattr(usage, "output_tokens", 0) or 0),
+                        latency_ms=int((time.monotonic() - started) * 1000),
+                    ))
+                    started = time.monotonic()
                 messages.append({"role": "assistant", "content": message.content})
                 tool_response = runner.generate_tool_call_response()
                 if tool_response is not None:
                     messages.append(tool_response)
+                if done():
+                    return "done"
             stop_reason = last.stop_reason if last else "no_response"
             # A long server-side web search can pause the turn; resume it.
             if stop_reason != "pause_turn" or done():

@@ -198,7 +198,8 @@ class CaseService:
             self._status(case, CaseStatus.RUNNING, f"plan approved by {by}")
 
         def work() -> None:
-            result = case.team.run(case.workspace, plan=case.plan)
+            result = case.team.run(case.workspace, plan=case.plan,
+                                   on_round_complete=lambda _ws, _summary: self._persist(case))
             case.result, case.verdict, case.review = result, result.verdict, result.review
             self._status(case, CaseStatus.IN_REVIEW, result.stop_reason)
 
@@ -367,7 +368,7 @@ class CaseService:
             if written:  # a tool call carries no time of its own; the write time is the honest one
                 history.append((written, "tool", {"step": step.step, "agent": step.agent, "tool": step.tool,
                                                   "args": step.args, "outcome": step.outcome,
-                                                  "round": case.workspace.round}))
+                                                  "round": step.round or case.workspace.round}))
         for at, kind, data in sorted(history, key=lambda h: h[0]):
             case.events.append(kind, data, at=at)
 

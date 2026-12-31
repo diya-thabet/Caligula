@@ -9,3 +9,4 @@ __pycache__/
 /out/
 /ledger.jsonl
 plans/
+bench/results/

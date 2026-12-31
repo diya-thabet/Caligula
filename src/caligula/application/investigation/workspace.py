@@ -21,6 +21,8 @@ from caligula.application.evidence_store import EvidenceStore
 from caligula.application.investigation.control import RunControl
 from caligula.application.investigation.plan import EntityHint, Outcome, Task, TaskStatus
 from caligula.application.investigation.suspicions import Suspicion, SuspicionStatus, resolve
+from caligula.application.ports.llm import UsageRecord
+from caligula.application.ports.skills import SkillLibrary
 from caligula.application.ports.sources import (
     ArchiveSource,
     FunderRecords,
@@ -106,6 +108,9 @@ class TraceEntry:
     tool: str
     args: dict
     outcome: str
+    round: int = 0
+    duration_ms: int = 0
+    status: str = "ok"  # "ok" | "refusal" | "error"
 
 
 @dataclass
@@ -154,6 +159,7 @@ class Workspace:
     round: int = 1
     rejected: list[RejectedEvidence] = field(default_factory=list)
     trace: list[TraceEntry] = field(default_factory=list)
+    usage: list[UsageRecord] = field(default_factory=list)
     searches: list[Search] = field(default_factory=list)
     budget: int = 0  # default budget for a single-agent run
     summary: str | None = None
@@ -165,6 +171,8 @@ class Workspace:
     scope_policy: Callable[[str], IntakeDecision] | None = None
     # Pause, resume and stop, from outside the run (see control.py).
     control: RunControl = field(default_factory=RunControl)
+    # Optional declarative investigative playbooks, loaded on demand via `load_skill`.
+    skills: SkillLibrary | None = None
     # Called with (kind, data) as the investigation moves: each tool call ("tool") and phase
     # changes the team reports. For live views; nothing the engine decides depends on them.
     listeners: list[Callable[[str, dict], None]] = field(default_factory=list)
@@ -177,12 +185,17 @@ class Workspace:
     def finished(self) -> bool:
         return self.summary is not None
 
-    def log(self, agent: str, tool: str, args: dict, outcome: str) -> None:
+    def log(self, agent: str, tool: str, args: dict, outcome: str, *, duration_ms: int = 0, status: str = "ok") -> None:
         with self.lock:
-            entry = TraceEntry(len(self.trace) + 1, agent, tool, args, outcome)
+            entry = TraceEntry(len(self.trace) + 1, agent, tool, args, outcome,
+                               round=self.round, duration_ms=duration_ms, status=status)
             self.trace.append(entry)
         self.emit("tool", {"step": entry.step, "agent": agent, "tool": tool, "args": args, "outcome": outcome,
-                           "round": self.round})
+                           "round": entry.round})
+
+    def record_usage(self, record: UsageRecord) -> None:
+        with self.lock:
+            self.usage.append(record)
 
     def emit(self, kind: str, data: dict) -> None:
         for listener in list(self.listeners):
@@ -227,6 +240,7 @@ class Workspace:
             if unknown:
                 raise ValueError(f"unknown documents {unknown}")
             task.status, task.outcome, task.note, task.doc_ids = TaskStatus.DONE, outcome, note, doc_ids
+            task.closed_round = self.round
             self.ledger.append("task_closed", specialist, id=task.id, outcome=outcome.value, doc_ids=doc_ids)
             return task
 
@@ -249,7 +263,8 @@ class Workspace:
                     "specialists": sorted({t.specialist for t in tasks}),
                     "outcomes": {t.id: t.outcome.value if t.outcome else "open" for t in tasks},
                     "challenged": c.id in challenged
-                    or any(t.purpose == "challenge" and t.status == TaskStatus.DONE for t in tasks),
+                    or any(t.purpose == "challenge" and t.status == TaskStatus.DONE and t.outcome != Outcome.BLOCKED
+                           for t in tasks),
                 }
             return out
 

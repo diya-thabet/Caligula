@@ -7,7 +7,7 @@
 > **Scope note**: this file is for Caligula only. An unrelated `llm_handoff.md` exists at
 > `~/Desktop/llm_handoff.md` for the Hiring Platform project; do not merge them.
 >
-> **Last updated**: 2026-10-07 — Phase 1 (durability) shipped and verified.
+> **Last updated**: 2026-12-31 — Hardening merged to `develop`; telemetry, round checkpointing, declarative `skills/`, and `bench/` harness shipped on `feature/eval`.
 
 ---
 

@@ -1,12 +1,13 @@
 """Model ports: structured analysis calls, the attribution judge, and agent tool loops.
 
-The investigation workflow depends on these two interfaces only; which model
+The investigation workflow depends on these interfaces only; which model
 and SDK run behind them is an adapter's business.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from caligula.domain.model.attribution import JudgeRating
@@ -19,6 +20,19 @@ if TYPE_CHECKING:
     from caligula.application.investigation.plan import PlanDraft
 
 Tool = Callable[..., str]
+
+
+@dataclass(frozen=True)
+class UsageRecord:
+    """Telemetry for one model request: tokens, latency, retries, and optional error."""
+
+    role: str
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    latency_ms: int = 0
+    retries: int = 0
+    error: str | None = None
 
 
 class ToolRefusal(Exception):

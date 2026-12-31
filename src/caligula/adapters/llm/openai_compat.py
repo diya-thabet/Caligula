@@ -23,7 +23,7 @@ from pydantic import ValidationError
 
 from caligula.adapters.llm.analyst_base import RefusalError, StructuredAnalyst, T
 from caligula.adapters.llm.tool_schema import call_tool, function_schema
-from caligula.application.ports.llm import Tool
+from caligula.application.ports.llm import Tool, UsageRecord
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 CLEARED = "[older tool result cleared; everything that counts is recorded in the workspace]"
@@ -65,7 +65,9 @@ class ChatClient:
     def __init__(self, base_url: str, model: str, api_key: str | None = None, http: httpx.Client | None = None,
                  max_tokens: int = 8000, max_tokens_field: str = "max_tokens", retries: int = 4,
                  timeout: float = 300.0, min_interval: float = 0.0,
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep,
+                 on_usage: Callable[[UsageRecord], None] | None = None,
+                 role: str = "llm"):
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -74,23 +76,51 @@ class ChatClient:
         self.retries = retries
         self.min_interval = min_interval
         self.sleep = sleep
+        self.on_usage = on_usage
+        self.role = role
 
     def complete(self, messages: list[dict], **params) -> dict:
         """The first choice of one completion: {"message": ..., "finish_reason": ...}."""
         body = {"model": self.model, "messages": messages, **self.max_tokens, **params}
+        started = time.monotonic()
         for attempt in range(self.retries + 1):
             _pace(self.url, self.min_interval)
-            resp = self.http.post(self.url, json=body, headers=self.headers)
+            try:
+                resp = self.http.post(self.url, json=body, headers=self.headers)
+            except httpx.TransportError as exc:
+                if attempt < self.retries:
+                    self.sleep(2.0 * 2**attempt)
+                    continue
+                if self.on_usage:
+                    self.on_usage(UsageRecord(role=self.role, model=self.model,
+                                              latency_ms=int((time.monotonic() - started) * 1000),
+                                              retries=attempt, error=f"{type(exc).__name__}: {exc}"))
+                raise
             if resp.status_code in RETRY_STATUS and attempt < self.retries:
                 self.sleep(_retry_after(resp, 8.0 * 2**attempt))
                 continue
             resp.raise_for_status()
-            choices = resp.json().get("choices")
+            payload = resp.json()
+            choices = payload.get("choices")
             if choices:
+                if self.on_usage:
+                    u = payload.get("usage") or {}
+                    self.on_usage(UsageRecord(
+                        role=self.role,
+                        model=self.model,
+                        input_tokens=int(u.get("prompt_tokens") or 0),
+                        output_tokens=int(u.get("completion_tokens") or 0),
+                        latency_ms=int((time.monotonic() - started) * 1000),
+                        retries=attempt,
+                    ))
                 return choices[0]
             if attempt < self.retries:
                 self.sleep(2.0 * 2**attempt)
                 continue
+            if self.on_usage:
+                self.on_usage(UsageRecord(role=self.role, model=self.model,
+                                          latency_ms=int((time.monotonic() - started) * 1000),
+                                          retries=attempt, error="no choices after retries"))
             raise RuntimeError("completion returned no choices after retries")
         raise RuntimeError("unreachable")
 

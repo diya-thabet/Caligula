@@ -189,3 +189,41 @@ def test_priority_goes_to_open_suspicions_innocent_explanations_and_single_origi
         ws.record(EvidenceEdge(doc_id=doc, subclaim_id="C5", relation=Relation.SUPPORTS, quote=quote), "t")
     # The emergency explanation is refuted; C5 now rests on two origins.
     assert priority_subclaims(ws) == {"C3", "C4", "C6", "C10", "C11", "C12"}
+
+
+def test_round_checkpoint_resumes_from_next_round_and_surfaces_carried_over_closures(store):
+    from caligula.application.cases.snapshot import workspace_from_dict, workspace_to_dict
+
+    ws1 = workspace(store)
+    checkpoints: list[tuple[int, dict]] = []
+    p = plan(task("official", ["C3"], "award"), task("web_news", ["C5"], "carry-over"))
+
+    # Round 1: official records evidence and closes T1; web_news leaves T2 open (carried over).
+    scripts1 = {
+        ("official", 1): [ev("jort_award_v1", "C3", "extension de 450 MW"), close_all(ws1, "official"),
+                          ("report", {"summary": "award found"})],
+        ("web_news", 1): [("report", {"summary": "still searching"})],
+        ("reviewer", 1): [accept_all(ws1), done("Award found [E1].")],
+    }
+    team1 = InvestigationTeam(runner=scripted_team(scripts1), specialists=TEAM, web_search=False, max_rounds=1)
+    res1 = team1.run(ws1, plan=p, on_round_complete=lambda w, r: checkpoints.append((r.round, workspace_to_dict(w))))
+    assert len(checkpoints) == 1 and checkpoints[0][0] == 1
+
+    # Simulate process restart: hydrate a fresh workspace from Round 1's checkpoint and resume at Round 2.
+    ws2 = Workspace(store=store, allegation=ws1.allegation, mode=Mode.INVESTIGATE, ledger=ws1.ledger,
+                    review_required=True)
+    workspace_from_dict(ws2, checkpoints[0][1])
+    briefs: dict = {}
+    scripts2 = {
+        ("web_news", 2): [ev("tuneps_search", "C5", "Aucun avis d'appel d'offres publié"),
+                          close_all(ws2, "web_news"), ("report", {"summary": "closed T2"})],
+        ("official", 2): [close_all(ws2, "official"), ("report", {"summary": "challenged"})],
+        ("reviewer", 2): [accept_all(ws2), done("Award [E1] and missing notice [E2].")],
+    }
+    team2 = InvestigationTeam(runner=scripted_team(scripts2, briefs=briefs), specialists=TEAM, web_search=False,
+                              max_rounds=2)
+    res2 = team2.run(ws2, plan=p, start_round=2, prior_rounds=res1.rounds)
+    assert len(res2.rounds) == 2 and res2.rounds[-1].round == 2
+    assert "T2" in briefs[("reviewer", 2)]  # carried-over task closed in round 2 is shown in <closed_tasks>
+    assert set(ws2.counted()) == {"E1", "E2"}
+    assert_invariants(ws2, res2.verdict)

@@ -16,12 +16,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from caligula.application.investigation.attribution import check_summary
-from caligula.application.investigation.brief import case_brief, unknown_citations
+from caligula.application.investigation.brief import case_brief, skills_index, unknown_citations
 from caligula.application.investigation.prompts import SYSTEM
 from caligula.application.investigation.toolkit import (
     SINGLE_AGENT_TOOLS,
     build_tools,
     native_web_search,
+    skill_tools,
     web_search_tools,
 )
 from caligula.application.investigation.workspace import TraceEntry, Workspace
@@ -45,8 +46,9 @@ class InvestigatorAgent:
         self.judge = judge
 
     def run(self, ws: Workspace) -> InvestigationResult:
-        tools = build_tools(ws, names=SINGLE_AGENT_TOOLS + web_search_tools(ws, self.web_search))
-        stop_reason = self.runner.run(SYSTEM[ws.mode], tools, case_brief(ws, ws.budget),
+        tools = build_tools(ws, names=SINGLE_AGENT_TOOLS + web_search_tools(ws, self.web_search) + skill_tools(ws))
+        brief = case_brief(ws, ws.budget) + skills_index(ws)
+        stop_reason = self.runner.run(SYSTEM[ws.mode], tools, brief,
                                       max_iterations=ws.budget + 20, done=lambda: ws.finished,
                                       web_search=native_web_search(ws, self.web_search))
         if ws.summary:  # the judge reads the final summary; failing sentences are left out of what is published

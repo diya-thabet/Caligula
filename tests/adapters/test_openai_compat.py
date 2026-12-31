@@ -148,3 +148,21 @@ def test_rate_limits_honor_retry_after_and_pace_requests():
         paced.complete([{"role": "user", "content": "x"}])
     assert sent[1] - sent[0] >= 0.04 and sent[2] - sent[1] >= 0.04
     openai_compat._LAST_SENT.clear()
+
+
+def test_chat_client_emits_usage_telemetry():
+    seen = []
+    client = ChatClient(
+        "http://usage.local/v1", "qwen3", on_usage=seen.append, role="collector",
+        http=httpx.Client(transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json={
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 120, "completion_tokens": 45},
+            })
+        )),
+    )
+    client.complete([{"role": "user", "content": "hi"}])
+    assert len(seen) == 1
+    assert (seen[0].role, seen[0].model, seen[0].input_tokens, seen[0].output_tokens, seen[0].retries) == (
+        "collector", "qwen3", 120, 45, 0
+    )

@@ -26,6 +26,7 @@ from caligula.domain.model.evidence import AbsenceFinding, EvidenceEdge, Financi
 from caligula.domain.services.scoring import DEFAULT_PARAMS, Params
 
 ITEMS = (EvidenceEdge, FinancialFigure, AbsenceFinding)
+_TRACE_FIELDS = {f.name for f in fields(TraceEntry)}
 
 
 def _plain(value: Any) -> Any:
@@ -109,7 +110,7 @@ def workspace_from_dict(ws: Workspace, data: dict) -> Workspace:
     ws.entities = [EntityHint.model_validate(e) for e in data.get("entities", [])]
     ws.rejected = [RejectedEvidence.model_validate(r) for r in data.get("rejected", [])]
     ws.searches = [Search(**s) for s in data.get("searches", [])]
-    ws.trace = [TraceEntry(**t) for t in data.get("trace", [])]
+    ws.trace = [TraceEntry(**{k: v for k, v in t.items() if k in _TRACE_FIELDS}) for t in data.get("trace", [])]
     return ws
 
 

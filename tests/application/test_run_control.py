@@ -82,3 +82,13 @@ def test_listeners_see_every_tool_call(store):
     InvestigationTeam(runner=scripted_team(scripts), specialists=TEAM, web_search=False, max_rounds=1).run(
         ws, plan=PLAN)
     assert ("tool", "official", "search_evidence") in seen
+    assert ws.trace and ws.trace[0].round == 1 and ws.trace[0].status == "ok" and ws.trace[0].duration_ms >= 0
+
+
+def test_legacy_trace_entry_without_telemetry_fields_restores_cleanly(store):
+    from caligula.application.cases.snapshot import workspace_from_dict
+
+    ws = workspace(store)
+    workspace_from_dict(ws, {"trace": [{"step": 1, "agent": "official", "tool": "search_evidence",
+                                        "args": {"query": "q"}, "outcome": "ok"}]})
+    assert len(ws.trace) == 1 and (ws.trace[0].round, ws.trace[0].status, ws.trace[0].duration_ms) == (0, "ok", 0)

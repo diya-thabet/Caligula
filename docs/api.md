@@ -47,16 +47,18 @@ All paths start with `/api`. Reads never change anything.
 
 | Surface (UI spec) | Method and path | Notes |
 |---|---|---|
-| Case list, case header | `GET /cases`, `GET /cases/{id}` | status, assessment so far (verdict, likelihood, confidence and why), counts, stop reason, pending approvals, sign-off |
-| Needs-attention queue | `GET /approvals` | across cases: legal review, plan approval, scope decisions, sign-off, each with the role it waits for |
-| Empty state → new case | `POST /cases` `{claim, mode?, poc?, case_id?}` | 202; intake, decomposition and planning run in the background |
+| Health & capability check | `GET /health` | `status`, `can_investigate` (whether a model is wired), loaded case count |
+| Case list, case header | `GET /cases`, `GET /cases/{id}` | status, `restored` flag, assessment so far (verdict, likelihood, confidence and why), counts, stop reason, pending approvals, sign-off |
+| Needs-attention queue | `GET /approvals` | across cases: legal review, plan approval, scope decisions, sign-off, each with the role it waits for (omits read-only restored cases) |
+| Empty state → new case | `POST /cases` `{claim, mode?, poc?, case_id?}` | 202; intake, decomposition and planning run in the background; `case_id` validated against safe slug regex |
 | Approval checkpoint: legal | `POST /cases/{id}/legal-approval` `{note}` | lawyer approves the scope |
-| Investigation plan card | `GET /cases/{id}/plan`, `PUT /cases/{id}/plan` `{tasks}`, `POST /cases/{id}/plan/approve` | an edit is checked like the planner's draft: what code puts back is listed in `fixes` |
+| Investigation plan card | `GET /cases/{id}/plan`, `PUT /cases/{id}/plan` `{tasks}`, `POST /cases/{id}/plan/approve` `{note?}` | an edit is checked like the planner's draft: what code puts back is listed in `fixes` |
 | Agent running, pause, stop | `POST /cases/{id}/pause`, `/resume`, `/stop` | agents hold at their next tool call; a stop ends the run with stop reason `stopped` |
-| Live step tracker | `GET /cases/{id}/events?after=N`, `GET /cases/{id}/events/stream` | events: `status`, `phase`, `tool` (agent, tool, arguments, outcome), `audit` (ledger entries), `error`; the stream is server-sent events, resumable with `Last-Event-ID` |
+| Live step tracker & history | `GET /cases/{id}/events?after=N`, `GET /cases/{id}/events/stream`, `GET /cases/{id}/history` | events: `status`, `phase`, `tool`, `audit`, `error`; async SSE stream resumable with `Last-Event-ID`; round-by-round evolution in `/history` |
+| Overview analytic sections | `GET /cases/{id}/analysis` | ICD 203 judgment sections as Markdown objects |
 | Claims board, claim cards | `GET /cases/{id}/claims` | each sub-claim's status, likelihood, confidence and reasons, evidence ids for / against / qualifying, independent origins; hypotheses (ACH), ruled-out explanations, what the conclusion depends on |
 | Evidence, citation chips | `GET /cases/{id}/evidence` | each item by evidence id (the id summaries cite) and proposal id: quote or search, source, reliability tier, weight, publisher interest, review |
-| Document viewer, chain of custody | `GET /cases/{id}/documents`, `GET /cases/{id}/documents/{doc_id}` | hashes, captures from the ledger, bytes intact, evidence that uses it; the single document adds its text and the quotes to highlight |
+| Document viewer, chain of custody | `GET /cases/{id}/documents`, `GET /cases/{id}/documents/{doc_id}`, `GET /cases/{id}/documents/{doc_id}/versions` | hashes, captures from the ledger, bytes intact, evidence that uses it; single doc adds text + quote highlights; `/versions` returns pairwise retcon diffs |
 | Timeline | `GET /cases/{id}/timeline` | documents used, events the claim dates, rewritten records flagged |
 | Suspicions, scope checkpoint | `GET /cases/{id}/suspicions`, `POST /cases/{id}/suspicions/{sid}/scope` `{approve, note}` | a suspicion naming new people or companies waits for a lawyer |
 | Report builder | `GET /cases/{id}/report` (Markdown), `GET /cases/{id}/summary` | the case file in the analytic order; the summary as written, as published after the citation check, and each sentence's check |
@@ -68,12 +70,8 @@ the wrong state (the message says which), `422` a malformed body.
 
 ## Not there yet
 
-- **Persistence of cases.** Cases live in the server's memory; documents
-  persist in the store (Postgres with `--db`) and ledgers in files with
-  `--ledgers`. Restoring cases after a restart comes with a case repository.
+- **Continuing a restored case** (Phase 1 durability is shipped: cases, ledgers, and documents survive restarts in PostgreSQL via `--db`, `--ledger-store`, and `--cases-store`, and round-boundary checkpoints are written during runs; restored cases are currently read-only (`restored: true`) until Drop 3 additive attempts land).
 - **Authentication and roles**, and routing checkpoints to roles.
-- **Continuing a finished run** (e.g. after a late scope approval queues
-  tasks): open a new case for now.
 - **Entity graph and money-flow views**: they wait for R10/R11 (entities,
   cross-referencing), so the API has no endpoint that would feed a decorative
   view.
