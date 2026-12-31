@@ -13,10 +13,18 @@ export function linkEvidence(markdown: string): string {
 
 export function Markdown({ text }: { text: string }) {
   return (
-    <div className="md">
+    <div className="md" dir="auto">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          p: ({ children }) => <p dir="auto">{children}</p>,
+          li: ({ children }) => <li dir="auto">{children}</li>,
+          h1: ({ children }) => <h1 dir="auto">{children}</h1>,
+          h2: ({ children }) => <h2 dir="auto">{children}</h2>,
+          h3: ({ children }) => <h3 dir="auto">{children}</h3>,
+          blockquote: ({ children }) => <blockquote dir="auto">{children}</blockquote>,
+          td: ({ children }) => <td dir="auto">{children}</td>,
+          th: ({ children }) => <th dir="auto">{children}</th>,
           a: ({ href, children }) =>
             href?.startsWith("#evidence:") ? <Chip id={href.slice("#evidence:".length)} /> : (
               <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>

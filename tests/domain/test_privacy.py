@@ -25,3 +25,18 @@ def test_minimise_preserves_8_digit_amounts_and_masks_2_2_2_2_phones_and_eu_iban
     assert "98 12 34 56" not in masked
     assert "FR76" not in masked
     assert "de893704" not in masked
+
+
+def test_minimise_masks_arabic_ids_and_phones_while_preserving_arabic_amounts():
+    text = (
+        "المبلغ المرصود ٨٠ ٠٠٠ ٠٠٠ دينار و ١٢٠ مليون دينار. "
+        "الهاتف: +٢١٦ ٢٢ ٣٣٣ ٤٤٤ أو ٩٨ ١٢٣ ٤٥٦. "
+        "صاحب بطاقة التعريف الوطنية عدد ٠٨١٢٣٤٥٦ وب.ت.و 01234567 وجواز سفر رقم 12345678."
+    )
+    masked, counts = minimise(text)
+    assert "٨٠ ٠٠٠ ٠٠٠ دينار" in masked
+    assert "١٢٠ مليون دينار" in masked
+    assert counts == {"ID": 3, "PHONE": 2}
+    assert "٢٢ ٣٣٣ ٤٤٤" not in masked
+    assert "٩٨ ١٢٣ ٤٥٦" not in masked
+    assert "٠٨١٢٣٤٥٦" not in masked

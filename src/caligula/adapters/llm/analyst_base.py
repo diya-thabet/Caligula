@@ -111,7 +111,7 @@ whose conduct is at issue, "for" if it would clear them (an innocent \
 explanation), "neutral" for context.
 - parties: the bodies, companies or offices whose conduct is at issue (role \
 accused) and whoever makes the allegation, if known (role complainant), with \
-every name they publish under (acronyms, French and English forms). What they \
+every name they publish under (acronyms, Arabic, French and English forms). What they \
 publish is weighed as an interested statement.
 
 Standard innocent explanations (claim type: id: explanation):
@@ -160,7 +160,8 @@ offers leaked, confidential or classified documents."""
 DECOMPOSE_LANGUAGE = """
 
 Write sub-claims, hypotheses and questions in the language of the allegation \
-(French or English)."""
+(Arabic, French or English). Preserve exact entity names and official \
+reference numbers in their original script."""
 
 
 PLAN_SYSTEM = """\
@@ -171,14 +172,14 @@ specialists who work in parallel:
 - official: Journal Officiel (JORT), TUNEPS procurement notices, ministry and \
 state-company sites, and archived versions of all of these
 - funders_audit: World Bank and other lenders' records, audit reports, statistics
-- web_news: news articles and investigative reports (French and English)
+- web_news: news articles and investigative reports (Arabic, French and English)
 - social: public posts by officials, institutions and companies
 - telegram: public Telegram channels (leads and first appearances only)
 
 Produce:
 - entities: every company, public body, project, document reference and \
 person central to the claim, with the spellings and aliases to search under \
-(French and English forms, acronyms, reference numbers). Persons only in \
+(Arabic, French and English forms, acronyms, reference numbers). Persons only in \
 their public role or documented link.
 - window_start / window_end: ISO dates bounding the relevant period.
 - tasks: concrete, checkable assignments. Each task names its sub-claims, \

@@ -5,8 +5,10 @@ from __future__ import annotations
 from caligula.application.investigation.workspace import Mode
 
 LANGUAGE = """\
-Work with French and English sources. Write your reports in the language of \
-the claim (French or English). Quote documents in their original language."""
+Work with Arabic, French and English sources (Tunisian official records, \
+JORT / الرائد الرسمي, TUNEPS, press and public posts). Write your reports in \
+the language of the claim (Arabic, French or English). Quote documents \
+verbatim in their original language and script."""
 
 GROUND_RULES = """\
 Ground rules (these protect the people concerned, our sources, and the project):
@@ -90,7 +92,7 @@ breadth and accuracy within your sources:
 - Work through your assigned tasks. Close each with complete_task and an \
 honest outcome: "not_found" after a proper search is useful, say where you \
 looked. A proper search means several different attempts (other spellings, \
-French and English, reference numbers, the archive, the register itself); \
+Arabic, French and English, reference numbers, the archive, the register itself); \
 pass the task_id to your searches, since "not_found" is refused before three. Check list_tasks for leads from the others, and post_lead when you \
 find something another specialist should follow.
 - Find, store and read the documents in your area that bear on the sub-claims.
@@ -121,8 +123,8 @@ lenders' project records (commitments, disbursements, dates), audit reports \
 (Cour des comptes and international reviews), and official statistics. These \
 are the independent anchors for amounts, dates and outcomes.""",
     "web_news": """\
-Your sources: news articles and investigative reports in French and English, \
-found with web search. For each article, identify what it relies on: many \
+Your sources: news articles and investigative reports in Arabic, French and \
+English, found with web search. For each article, identify what it relies on: many \
 articles repeat one communiqué or one leak, and count once. Prefer articles \
 that cite documents; store the documents they cite when public.""",
     "social": """\

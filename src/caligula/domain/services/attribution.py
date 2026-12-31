@@ -36,16 +36,21 @@ from caligula.domain.model.attribution import (
     SentenceStatus,
 )
 from caligula.domain.services.extraction import _NUM, _parse_number
-from caligula.domain.services.text import normalize_text
+from caligula.domain.services.text import fold_arabic, normalize_text
 
 _CITATION = re.compile(r"\[([^\[\]]+)\]")
 _EVIDENCE_ID = re.compile(r"^E\d+$")
 # Ids of the case's own objects: sub-claims, hypotheses, suspicions, tasks, proposals, evidence.
 _CASE_ID = re.compile(r"\b(?:[CHSTPE]\d+(?:\.E\d+)?)\b")
-_SCALE = {"k": 1e3, "mille": 1e3, "m": 1e6, "million": 1e6, "millions": 1e6, "md": 1e6, "mdt": 1e6,
-          "milliard": 1e9, "milliards": 1e9, "bn": 1e9, "billion": 1e9, "billions": 1e9}
+_SCALE = {
+    "k": 1e3, "mille": 1e3, "m": 1e6, "million": 1e6, "millions": 1e6, "md": 1e6, "mdt": 1e6,
+    "milliard": 1e9, "milliards": 1e9, "bn": 1e9, "billion": 1e9, "billions": 1e9,
+    "ألف": 1e3, "الف": 1e3, "آلاف": 1e3, "الاف": 1e3, "أ.د": 1e3, "ا.د": 1e3,
+    "مليون": 1e6, "ملايين": 1e6, "م.د": 1e6,
+    "مليار": 1e9, "مليارات": 1e9,
+}
 _NUMBER = re.compile(
-    rf"(?<![\w.,])(?P<num>{_NUM})\s*(?:(?P<scale>{'|'.join(sorted(_SCALE, key=len, reverse=True))})(?![\w])|(?P<pct>%))?"
+    rf"(?<![\w.,])(?P<num>{_NUM})\s*(?:(?P<scale>{'|'.join(re.escape(k) for k in sorted(_SCALE, key=len, reverse=True))})(?![\w\u0600-\u06FF])|(?P<pct>%))?"
     r"(?![\w])"
 )
 _SMALL = 12
@@ -57,16 +62,16 @@ _CALENDAR = {
     "octobre", "novembre", "décembre", "decembre",
 }
 _NAME = re.compile(r"\b[A-ZÀ-ÖØ-Þ][\w'’-]*")
-_BOUNDARY = re.compile(r"(?<=[.!?])\s+(?=[\"«(]?[A-ZÀ-ÖØ-Þ0-9])")
+_BOUNDARY = re.compile(r"(?<=[.!?؟])\s+(?=[\"«(]?[A-ZÀ-ÖØ-Þ0-9\u0621-\u064A])")
 _ABBREVIATION = re.compile(r"(?:^|\s)(?:dr|mr|mrs|ms|m|mme|mlle|st|no|n°|art|cf|vs|etc|e\.g|i\.e|p|pp)\.$", re.I)
 # References: market, decree and file numbers, and numeric dates (2026-017, 21/07/2026).
 _REFERENCE = re.compile(r"(?<![\w.,])\d+(?:[-/]\d+)+(?![\w])")
-_ONLY_CITATIONS = re.compile(r"^(?:\s*\[[^\[\]]+\]\s*)+[.;,]?$")
+_ONLY_CITATIONS = re.compile(r"^(?:\s*\[[^\[\]]+\]\s*)+[.;,،؛]?$")
 
 
 def fold(text: str) -> str:
-    """Lower case, normalised spaces and digits, no accents."""
-    return "".join(c for c in unicodedata.normalize("NFKD", normalize_text(text)) if not unicodedata.combining(c))
+    """Lower case, normalised spaces and digits, folded Arabic orthography, no Latin accents."""
+    return "".join(c for c in unicodedata.normalize("NFKD", fold_arabic(text)) if not unicodedata.combining(c))
 
 
 def split_sentences(summary: str) -> list[str]:

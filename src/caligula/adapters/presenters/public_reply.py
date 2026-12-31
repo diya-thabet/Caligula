@@ -35,12 +35,27 @@ TEXT = {
         "hold": "Caligula a ouvert le dossier {case}. Les constats qui concernent d'éventuels manquements "
                 "ne sont publiés qu'après vérification humaine et droit de réponse.",
     },
+    "ar": {
+        "supported": "مؤيد بالوثائق",
+        "contradicted": "متناقض مع الوثائق",
+        "partially_supported": "مؤيد جزئياً",
+        "unverified": "تعذر التحقق منه بالمصادر المتاحة",
+        "sources": "المصادر",
+        "missing": "ما يزال ناقصاً",
+        "hold": "فتح كاليغولا الملف {case}. لا تُنشر النتائج المتعلقة بمخالفات محتملة "
+                "إلا بعد المراجعة البشرية وضمان حق الرد.",
+    },
 }
+_AR = re.compile(r"[\u0600-\u06FF]")
+_LATIN = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]")
 _FR = re.compile(r"\b(le|la|les|des|du|est|une|et|à|au|pour|dans|qui|sur|pas)\b", re.I)
 _EN = re.compile(r"\b(the|is|are|of|and|to|in|that|for|was|on|not|with)\b", re.I)
 
 
 def language(text: str) -> str:
+    ar_chars = len(_AR.findall(text))
+    if ar_chars >= 4 and ar_chars >= len(_LATIN.findall(text)) // 2:
+        return "ar"
     return "fr" if len(_FR.findall(text)) > len(_EN.findall(text)) else "en"
 
 

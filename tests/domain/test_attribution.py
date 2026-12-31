@@ -120,3 +120,23 @@ def test_planted_faults_initial_name_small_percent_and_substring_match():
     ev = {"E1": Citable("E1", "l'alimentation publique pour le marché 2026-0170", context="")}
     assert check_sentence("It involved Ali [E1].", ev).status == SentenceStatus.UNSUPPORTED
     assert check_sentence("Market 2026-017 was awarded [E1].", ev).status == SentenceStatus.UNSUPPORTED
+
+
+def test_arabic_sentences_scales_and_orthography_folding():
+    summary = "تم إسناد الصفقة عدد 2026-017 بمبلغ 120 مليون دينار [E1]. هل نُشر طلب عروض؟ لا يوجد إعلان [E2]."
+    assert split_sentences(summary) == [
+        "تم إسناد الصفقة عدد 2026-017 بمبلغ 120 مليون دينار [E1].",
+        "هل نُشر طلب عروض؟",
+        "لا يوجد إعلان [E2].",
+    ]
+    assert check("بلغت قيمة الصفقة 120 مليون دينار [E1].").status == SentenceStatus.UNJUDGED
+    assert check("بلغت قيمة الصفقة 150 مليون دينار [E1].").status == SentenceStatus.UNSUPPORTED
+    ar_ev = {"E1": Citable("E1", "بموجب الأمر عدد 2026-0412 بمبلغ ١٢٠ مليون دينار", context="الرائد الرسمي")}
+    passed = check_sentence("صدر الامر عدد 2026-0412 بمبلغ 120 مليون دينار [E1].", ar_ev)
+    assert passed.status == SentenceStatus.UNJUDGED
+    judged = apply_judgment(
+        passed,
+        JudgeRating(rating="supported", support_span="بموجب الامر عدد 2026-0412", missing=""),
+        ar_ev,
+    )
+    assert judged.status == SentenceStatus.SUPPORTED

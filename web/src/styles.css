@@ -5,7 +5,7 @@
    hue families and meet WCAG AA contrast across every text pair. */
 
 :root {
-  --font-serif: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --font-serif: "IBM Plex Serif", "IBM Plex Sans Arabic", Georgia, "Times New Roman", serif;
   --font-sans: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
@@ -534,7 +534,7 @@ textarea { resize: vertical; line-height: 1.5; }
   font-family: var(--font-mono); font-size: 12px; font-weight: 500;
   color: var(--text-2); background: var(--surface-2);
   padding: 2px 7px; border-radius: var(--radius-sm); border: 1px solid var(--border);
-  white-space: nowrap;
+  white-space: nowrap; direction: ltr; unicode-bidi: isolate;
 }
 .case-header .claim {
   font-family: var(--font-serif);
@@ -659,6 +659,7 @@ td .verdict { font-size: 13.5px; padding: 1px 8px; }
   background: var(--surface-2); color: var(--text);
   font-family: var(--font-mono); font-size: 11.5px; font-weight: 500;
   line-height: 19px; cursor: pointer; vertical-align: baseline;
+  direction: ltr; unicode-bidi: isolate;
   transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
 }
 .chip:hover {
@@ -829,24 +830,25 @@ details.disclosure .disclosure-body {
 .alert.info svg { color: var(--accent); }
 
 /* Editorial Markdown */
-.md { max-width: var(--measure); font-size: 14.5px; line-height: 1.65; color: var(--text); }
+.md { max-width: var(--measure); font-size: 14.5px; line-height: 1.68; color: var(--text); }
 .md h1, .md h2, .md h3 { font-family: var(--font-serif); }
 .md h1 { font-size: 20px; margin: 0 0 var(--s3); padding-bottom: var(--s2); border-bottom: 1px solid var(--border); }
 .md h2 { font-size: 16.5px; margin: var(--s5) 0 var(--s2); }
 .md h3 { font-size: 14.5px; margin: var(--s4) 0 var(--s1); }
 .md p { margin: var(--s2) 0; }
-.md ul, .md ol { margin: var(--s2) 0; padding-left: var(--s5); }
+.md ul, .md ol { margin: var(--s2) 0; padding-inline-start: var(--s5); }
 .md li { margin: 4px 0; }
 .md table { margin: var(--s3) 0; font-size: 13px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .md code {
   font-family: var(--font-mono); font-size: 12.5px;
   background: var(--surface-2); padding: 1px 4px; border-radius: 3px;
+  direction: ltr; unicode-bidi: isolate;
 }
 .md blockquote {
   margin: var(--s3) 0; padding: var(--s2) var(--s3);
-  border-left: 3px solid var(--poc);
+  border-inline-start: 3px solid var(--poc);
   background: var(--poc-soft); color: var(--poc);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-radius: var(--radius-sm);
   font-size: 13.5px;
 }
 
@@ -854,7 +856,7 @@ details.disclosure .disclosure-body {
 .doc-text {
   white-space: pre-wrap;
   font-family: var(--font-sans);
-  font-size: 13px; line-height: 1.7;
+  font-size: 13.5px; line-height: 1.75;
   background: var(--surface-3);
   border: 1px solid var(--border);
   padding: var(--s4);
@@ -869,13 +871,14 @@ mark {
 }
 .quote {
   font-family: var(--font-serif);
-  font-size: 14.5px; line-height: 1.58;
-  border-left: 3px solid var(--border-ink);
+  font-size: 14.5px; line-height: 1.65;
+  border-inline-start: 3px solid var(--border-ink);
   padding: 6px var(--s3);
   margin: var(--s1) 0;
   background: var(--surface-3);
   color: var(--text);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-radius: var(--radius-sm);
+  unicode-bidi: plaintext;
 }
 
 .empty {
@@ -885,7 +888,7 @@ mark {
   border-radius: var(--radius);
 }
 .error-text { color: var(--bad); font-weight: 500; }
-.hash { font-family: var(--font-mono); font-size: 11.5px; word-break: break-all; color: var(--text-2); }
+.hash { font-family: var(--font-mono); font-size: 11.5px; word-break: break-all; color: var(--text-2); direction: ltr; unicode-bidi: isolate; }
 
 /* Live run indicator */
 .pulse {

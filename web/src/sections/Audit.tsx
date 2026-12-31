@@ -74,7 +74,7 @@ export function Audit() {
                       <td className="small mono nowrap">{e.at.slice(0, 19).replace("T", " ")}</td>
                       <td className="mono small nowrap">{e.action}</td>
                       <td className="small nowrap">{e.actor}</td>
-                      <td className="small muted" style={{ maxWidth: 420, wordBreak: "break-word" }}>
+                      <td className="small muted" dir="auto" style={{ maxWidth: 420, wordBreak: "break-word" }}>
                         {JSON.stringify(e.data).slice(0, 220)}
                       </td>
                       <td className="hash nowrap">{e.hash.slice(0, 12)}</td>

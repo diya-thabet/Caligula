@@ -1,7 +1,21 @@
-// Quotes are validated after normalisation (case, spaces, no-break spaces), so they are found in
-// the stored text the same way, then mapped back to the original characters for highlighting.
+// Quotes are validated after Arabic + French normalisation (case, spaces, no-break spaces,
+// Arabic-Indic digits, tashkeel, tatweel, bidi controls, and Alef/Ya/Ta-marbuta variants),
+// then mapped back to the original character offsets for highlighting.
+
+const STRIP_RE = /[\u0640\u064B-\u065F\u0670\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/;
+
+const CHAR_MAP: Record<string, string> = {
+  "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
+  "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4", "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9",
+  "٫": ".", "٬": ",",
+  "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا",
+  "ى": "ي", "ة": "ه", "ؤ": "و", "ئ": "ي",
+};
+
 function normalizeChar(ch: string): string {
-  return /\s/.test(ch) || ch === " " || ch === " " ? " " : ch.toLowerCase();
+  if (STRIP_RE.test(ch)) return "";
+  if (/\s/.test(ch) || ch === "\u00a0" || ch === "\u202f") return " ";
+  return CHAR_MAP[ch] ?? ch.toLowerCase();
 }
 
 export function findQuote(text: string, quote: string): [number, number] | null {
@@ -9,7 +23,8 @@ export function findQuote(text: string, quote: string): [number, number] | null 
   const index: number[] = [];
   for (let i = 0; i < text.length; i++) {
     const ch = normalizeChar(text[i]);
-    if (ch === " " && norm[norm.length - 1] === " ") continue;
+    if (!ch) continue;
+    if (ch === " " && (norm.length === 0 || norm[norm.length - 1] === " ")) continue;
     norm.push(ch);
     index.push(i);
   }
@@ -17,7 +32,10 @@ export function findQuote(text: string, quote: string): [number, number] | null 
   if (!needle) return null;
   const at = norm.join("").indexOf(needle);
   if (at < 0) return null;
-  return [index[at], index[at + needle.length - 1] + 1];
+  let end = index[at + needle.length - 1] + 1;
+  // Include trailing Arabic combining diacritics attached to the final matched base letter.
+  while (end < text.length && STRIP_RE.test(text[end]) && text[end] !== "\u0640") end++;
+  return [index[at], end];
 }
 
 /** Text split into plain and highlighted parts, one highlight per quote found (earliest first). */

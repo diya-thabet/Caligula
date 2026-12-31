@@ -38,8 +38,8 @@ function ToolCall({ e }: { e: CaseEvent }) {
     <div className="tool-row" data-testid="tool-call">
       <span className="faint mono">#{e.data.step}</span>
       <span className="mono" style={{ fontWeight: 500 }}>{e.data.tool}</span>
-      <span className="muted" style={{ wordBreak: "break-word" }}>{describe(e.data.args ?? {})}</span>
-      <span className={refused ? "faint" : "small"} style={{ wordBreak: "break-word" }}>
+      <span className="muted" dir="auto" style={{ wordBreak: "break-word" }}>{describe(e.data.args ?? {})}</span>
+      <span className={refused ? "faint" : "small"} dir="auto" style={{ wordBreak: "break-word" }}>
         {refused ? <>refused by code: {String(e.data.outcome).slice(7, 200)}</> : String(e.data.outcome ?? "").slice(0, 160)}
       </span>
     </div>

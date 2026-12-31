@@ -1,8 +1,8 @@
 """Turn raw bytes into text: text layer first, OCR only when needed.
 
 Much of the JORT archive is scanned. OCR runs Tesseract on pages rendered by
-poppler, with French + English models by default (add `ara` for Arabic). OCR
-text is marked as such, because an OCR misread of "120" as "720" must not
+poppler, with Arabic + French + English models by default (falling back to
+whichever packs are installed). OCR text is marked as such, because an OCR misread of "120" as "720" must not
 become a retcon finding: retcon flags on OCR text require human review.
 
 HTML is reduced to its visible text before it is stored. Scripts, styles,
@@ -15,6 +15,7 @@ text from a plain text layer or OCR.
 
 from __future__ import annotations
 
+import functools
 import re
 import shutil
 import subprocess
@@ -25,7 +26,7 @@ from bs4 import BeautifulSoup
 
 from caligula.application.ports.sources import ExtractedText
 
-OCR_LANGS = "fra+eng"
+OCR_LANGS = "ara+fra+eng"
 # Below this many characters per page, a PDF text layer is treated as missing.
 MIN_CHARS_PER_PAGE = 40
 SUBPROCESS_TIMEOUT = 60
@@ -127,8 +128,28 @@ def ocr_available() -> bool:
     return all(shutil.which(t) for t in ("tesseract", "pdftoppm", "pdftotext", "pdfinfo"))
 
 
+@functools.lru_cache(maxsize=1)
+def installed_ocr_langs() -> frozenset[str]:
+    """Language packs installed for Tesseract, or empty if Tesseract is unavailable."""
+    try:
+        out = _run(["tesseract", "--list-langs"], timeout=10)
+    except Exception:
+        return frozenset()
+    lines = [line.strip() for line in out.splitlines() if line.strip()]
+    return frozenset(line for line in lines if not line.lower().startswith("list of available"))
+
+
+def resolve_ocr_langs(langs: str = OCR_LANGS) -> str:
+    """Keep requested packs that are installed locally, falling back to requested if unknown."""
+    available = installed_ocr_langs()
+    if not available:
+        return langs
+    kept = [code for code in langs.split("+") if code in available]
+    return "+".join(kept) if kept else langs
+
+
 def ocr_image(raw: bytes, langs: str = OCR_LANGS) -> str:
-    return repair_ocr_digits(_run(["tesseract", "stdin", "stdout", "-l", langs], raw))
+    return repair_ocr_digits(_run(["tesseract", "stdin", "stdout", "-l", resolve_ocr_langs(langs)], raw))
 
 
 def ocr_pdf(raw: bytes, langs: str = OCR_LANGS, dpi: int = 300, max_pages: int = MAX_OCR_PAGES) -> str:

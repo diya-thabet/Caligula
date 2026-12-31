@@ -19,14 +19,14 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import Protocol
 
-from caligula.domain.services.text import normalize_text
+from caligula.domain.services.text import fold_arabic
 
 _TOKEN = re.compile(r"[\w؀-ۿ]+(?:[-/]\w+)*")
 RRF_K = 60
 
 
 def tokenize(text: str) -> list[str]:
-    return _TOKEN.findall(normalize_text(text))
+    return _TOKEN.findall(fold_arabic(text))
 
 
 class Embedder(Protocol):

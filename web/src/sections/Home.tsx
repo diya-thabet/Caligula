@@ -56,7 +56,7 @@ function NewCase({ canInvestigate }: { canInvestigate: boolean }) {
           value={claim}
           onChange={(e) => setClaim(e.target.value)}
           disabled={!canInvestigate}
-          placeholder="Le marché 2026-017 a été attribué sans appel d'offres…"
+          placeholder="تم إسناد الصفقة عدد 2026-017 بالتفاوض المباشر... / Le marché 2026-017..."
         />
       </label>
       <div className="stack" style={{ gap: 10 }}>

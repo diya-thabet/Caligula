@@ -15,7 +15,7 @@ from caligula.domain.model.claims import Allegation, SubClaim
 from caligula.domain.model.documents import Corpus, Document, SourceKind
 from caligula.domain.model.evidence import EvidenceEdge, FinancialFigure, RejectedEvidence, Relation
 from caligula.domain.services.extraction import extract_amounts
-from caligula.domain.services.text import normalize_text
+from caligula.domain.services.text import fold_arabic, normalize_text
 
 # Sources the accused party can silently edit or backdate.
 MUTABLE_KINDS = {SourceKind.OFFICIAL_LIVE, SourceKind.SOCIAL}
@@ -29,7 +29,10 @@ def _check_quote(corpus: Corpus, doc_id: str, quote: str) -> str | None:
         return f"document {doc_id} not in store"
     if not corpus.intact(doc):
         return f"stored bytes for {doc_id} no longer match {doc.raw_sha256[:12]}"
-    if not quote.strip() or normalize_text(quote) not in normalize_text(doc.text):
+    if not quote.strip() or (
+        normalize_text(quote) not in normalize_text(doc.text)
+        and fold_arabic(quote) not in fold_arabic(doc.text)
+    ):
         return f"quote not found verbatim in {doc_id}"
     return None
 

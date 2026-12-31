@@ -13,6 +13,13 @@ describe("quotes in stored text", () => {
     const parts = highlight("abc def ghi", [{ id: "E2", quote: "def ghi" }, { id: "E1", quote: "abc def" }]);
     expect(parts).toEqual([{ text: "abc def", id: "E1" }, { text: " ghi" }]);
   });
+
+  it("matches Arabic quotes across tashkeel, tatweel, bidi marks, Arabic-Indic digits, and Alef variants", () => {
+    const text = "ملحق الجريدة الرسمية: \u200fبموجب الأمرُ عدد ٢٠٢٦-٤١٢ بمبلغ ١٢٠ مليون دينـــار.\u200e";
+    const at = findQuote(text, "بموجب الامر عدد 2026-412 بمبلغ 120 مليون دينار");
+    expect(at).not.toBeNull();
+    expect(text.slice(...at!)).toBe("بموجب الأمرُ عدد ٢٠٢٦-٤١٢ بمبلغ ١٢٠ مليون دينـــار");
+  });
 });
 
 describe("evidence ids in Markdown", () => {

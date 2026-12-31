@@ -15,6 +15,7 @@ from psycopg.rows import dict_row
 from caligula.adapters.persistence.search import Embedder, HashingEmbedder, rrf, snippet
 from caligula.application.ports.storage import SearchHit
 from caligula.domain.model.documents import Document, SourceKind
+from caligula.domain.services.text import normalize_text
 
 _COLUMNS = (
     "id, canonical_url, url, source_kind, publisher, title, published_at, observed_at, "
@@ -119,8 +120,9 @@ class PostgresDocumentRepository:
         filters = "(%(kinds)s::text[] IS NULL OR source_kind = ANY(%(kinds)s)) " \
                   "AND (%(after)s::timestamptz IS NULL OR observed_at >= %(after)s) " \
                   "AND (%(before)s::timestamptz IS NULL OR observed_at <= %(before)s)"
+        norm_query = normalize_text(query)
         params = {
-            "q": query,
+            "q": f"{query} {norm_query}".strip(),
             "kinds": [k_.value for k_ in kinds] if kinds else None,
             "after": observed_after,
             "before": observed_before,

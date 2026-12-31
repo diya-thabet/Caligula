@@ -42,3 +42,18 @@ def test_english_comma_thousands_and_malformed_ocr_separators():
     # Malformed OCR punctuation must not crash extraction.
     assert extract_amounts("montant flou 1,000,5 TND") == []
     assert isinstance(extract_amounts("montant 1 200.000,50 TND"), list)
+
+
+def test_arabic_normalization_tashkeel_bidi_and_scales():
+    assert normalize_text("\u200fمَشرُوعُ ١٢٠٫٥ مِليُون دِينَار\u200e") == "مشروع 120.5 مليون دينار"
+    text = "بمبلغ 120 مليون دينار تونسي و 450 ألف دينار و 80 م.د و ١٫٥ مليار دينار و ٣٠٠ أ.د"
+    assert extract_amounts(text) == [120_000_000, 450_000, 80_000_000, 1_500_000_000, 300_000]
+
+
+def test_arabic_dates_and_decrees():
+    dates = extract_dates("بتاريخ 21 جويلية 2026 و ٢٠ فيفري ٢٠٢٦ و 5 كانون الأول 2025 و 10 أغسطس 2026")
+    assert sorted(dates) == [date(2025, 12, 5), date(2026, 2, 20), date(2026, 7, 21), date(2026, 8, 10)]
+    decrees = extract_decrees(
+        "طبقا للأمر الحكومي عدد 412 لسنة 2026 والمرسوم عدد 2025-12 والقرار عدد 7 لسنة 2025"
+    )
+    assert decrees == ["2025-12", "2026-412", "2025-7"]
