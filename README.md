@@ -17,7 +17,119 @@ articles that all trace back to one source, and computes the verdict.
 
 See [docs/architecture.md](docs/architecture.md) for the design and roadmap.
 
-## Quick start
+## Docker setup (full stack)
+
+The fastest way to run the complete application — editorial web UI, FastAPI backend, PostgreSQL + pgvector, and private SearXNG search — is with [`docker-compose.full.yml`](docker-compose.full.yml).
+
+### Services
+
+| Service | Host URL / Port | Purpose |
+|---|---|---|
+| `web` | `http://127.0.0.1:8080` | React/Vite dossier UI behind nginx (proxies `/api/`, `/docs`, `/openapi.json`; `30 MB` upload ceiling; SSE buffering disabled for live progress) |
+| `api` | `http://127.0.0.1:8000` | FastAPI backend (`caligula serve`) with per-case Postgres isolation, immutable case ledgers, failed-case relaunch, and document attachment parsing/OCR (`ara+fra+eng`) |
+| `db` | `127.0.0.1:5432` | `pgvector/pgvector:pg16` initialized with `schema.sql` (documents scoped per `case_id`) |
+| `search` | `http://127.0.0.1:8888` | Private SearXNG instance with JSON search enabled via [`searxng-settings.yml`](searxng-settings.yml) (internal URL `http://search:8080`) |
+
+### 1. Configure `.env`
+
+Copy the template and set a local directory for persistent volumes:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env`:
+
+- **Replay-only mode (no API keys needed):** set `CALIGULA_DATA_DIR=./data` (and optionally change `POSTGRES_PASSWORD` / `SEARXNG_SECRET`). The app boots with the synthetic STEG case preloaded.
+- **Live investigations:** uncomment and fill in your model credentials and search provider in `.env`:
+
+  ```dotenv
+  CALIGULA_DATA_DIR=./data
+
+  # Option A — Claude (Anthropic)
+  # ANTHROPIC_API_KEY=sk-ant-...
+
+  # Option B — Any OpenAI-compatible API (NVIDIA NIM, Mistral, OpenRouter, vLLM, Ollama)
+  CALIGULA_LLM=openai:MODEL_NAME
+  CALIGULA_BASE_URL=https://your-provider/v1
+  CALIGULA_API_KEY=...
+  CALIGULA_SEARCH=searxng
+
+  # Optional tuning for slower/reasoning models
+  # CALIGULA_OUTPUT_MODE=json_object
+  # CALIGULA_MAX_TOKENS=16000
+  # CALIGULA_HTTP_TIMEOUT=600
+  # CALIGULA_MIN_INTERVAL=1.0
+  # CALIGULA_REASONING_EFFORT=low
+  ```
+
+  Inside Docker Compose, `api` automatically overrides `CALIGULA_SEARXNG_URL` to `http://search:8080` so live web search routes directly to the `search` container. If your LLM runs on the host (for example Ollama on port `11434`), point `CALIGULA_BASE_URL` at `http://host.docker.internal:11434/v1` (on Linux Docker Engine, map `host.docker.internal:host-gateway` via `extra_hosts` or use your host bridge IP).
+
+### 2. Build and start the stack
+
+```bash
+docker compose -f docker-compose.full.yml up -d --build
+```
+
+Verify that all containers are healthy and check whether live investigations are enabled (`"can_investigate": true`):
+
+```bash
+docker compose -f docker-compose.full.yml ps
+curl -sf http://127.0.0.1:8080/api/health
+```
+
+Open **`http://127.0.0.1:8080`** for the web interface (OpenAPI docs are at `http://127.0.0.1:8080/docs`).
+
+### 3. Persistent storage, restarts, and relaunch
+
+All state is persisted under `${CALIGULA_DATA_DIR}`:
+
+- `pgdata/` — PostgreSQL data directory (documents isolated per `case_id`)
+- `cases/` — append-only JSONL ledger per case
+- `blobs/` — content-addressed raw document snapshots and sanitized uploads
+- `out/` — exported reports
+
+Common lifecycle commands:
+
+```bash
+# Rebuild after pulling code changes
+docker compose -f docker-compose.full.yml up -d --build api web
+
+# Stream backend logs during an investigation
+docker compose -f docker-compose.full.yml logs -f api
+
+# Stop the stack (keeps data in ${CALIGULA_DATA_DIR})
+docker compose -f docker-compose.full.yml down
+```
+
+Pending plans (`awaiting_plan_approval`) remain actionable across `api` restarts. If a live run is interrupted or fails, you can resume it from the last completed round using **Relaunch investigation** in the UI or `POST /api/cases/{case_id}/relaunch`.
+
+### 4. Document attachments & Arabic/French/English OCR
+
+[`Dockerfile.backend`](Dockerfile.backend) ships with `poppler-utils`, `tesseract-ocr`, `tesseract-ocr-ara`, and `tesseract-ocr-fra` pre-installed, so Arabic, French, and English document ingestion works out of the box in Docker:
+
+- Start a new case from documents via the **New case** form (`POST /api/cases/with-attachments`) or attach files to an existing case from its **Documents** tab (`POST /api/cases/{case_id}/documents/upload`).
+- Supported formats: PDF (up to 50 pages, text extraction with automatic OCR fallback on scanned pages), images (`PNG`, `JPG`/`JPEG`, `WEBP`, `TIF`/`TIFF`, EXIF/GPS stripped before OCR), and plain/structured text (`TXT`, `MD`, `CSV`, `JSON`, `HTML`).
+- Limits & safety screening: up to 10 files per case, 15 MB per file (`30 MB` nginx request limit); executables, archives, SVGs/XXE, encrypted or scripted PDFs, corrupted/unreadable files, duplicates, and off-topic attachments are rejected and logged.
+
+### 5. Running Postgres tests against Docker
+
+> Never point `CALIGULA_TEST_DSN` at the live `caligula` database — database tests recreate tables. Create a dedicated `caligula_test` database inside the `db` container instead:
+
+```bash
+docker compose -f docker-compose.full.yml exec db createdb -U caligula caligula_test
+CALIGULA_TEST_DSN=postgresql://caligula:caligula@127.0.0.1:5432/caligula_test pytest -q
+```
+
+### Database-only compose
+
+If you prefer running the Python API and Vite frontend directly on your host, [`docker-compose.yml`](docker-compose.yml) starts **only** PostgreSQL + pgvector on port `5432`:
+
+```bash
+docker compose up -d
+```
+
+## Quick start (local CLI & development)
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -27,7 +139,7 @@ pytest                                   # Postgres tests run when CALIGULA_TEST
 # Offline: replays recorded readings of the synthetic STEG case, writes the case file
 caligula run fixtures/steg_synthetic --report out/steg.md
 
-# Same case on PostgreSQL + pgvector
+# Same case on PostgreSQL + pgvector (database-only compose)
 docker compose up -d
 caligula run fixtures/steg_synthetic --db postgresql://caligula:caligula@localhost:5432/caligula
 
@@ -61,7 +173,7 @@ caligula serve --llm openai:qwen3:32b@http://localhost:11434/v1 --search searxng
 ```
 
 The interface ([docs/ui.md](docs/ui.md)) and the API
-([docs/api.md](docs/api.md)) follow each case through its checkpoints: intake, plan approval, the run (paused or stopped at will),
+([docs/api.md](docs/api.md)) follow each case through its checkpoints: intake (text claim and/or attached documents), plan approval, the run (with live progress tracking, pause/stop, and failed-case relaunch),
 scope decisions by a lawyer, and sign-off, with live events for a step
 tracker and one view per interface surface.
 
@@ -71,7 +183,7 @@ from `CALIGULA_LLM`, `CALIGULA_BASE_URL`, `CALIGULA_API_KEY` and
 propose more material that code rejects and may miss evidence; they cannot
 make anything count that fails validation.
 
-OCR needs `tesseract-ocr` with the `fra` and `eng` models (`ara` optional) and `poppler-utils`.
+For local (non-Docker) OCR, install `tesseract-ocr` with the `ara`, `fra`, and `eng` language packs (`tesseract-ocr-ara`, `tesseract-ocr-fra`) and `poppler-utils`.
 
 The STEG case and award records in `fixtures/` are synthetic: every company,
 document and amount is fictional. The STEG case exercises the full pipeline: a
