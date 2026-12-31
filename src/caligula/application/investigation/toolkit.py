@@ -10,6 +10,7 @@ needed to wrap up (`assess`, `report`, `finish`, `complete_review`).
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from functools import wraps
@@ -91,15 +92,19 @@ def build_tools(ws: Workspace, ctx: AgentContext | None = None, names: Iterable[
             if ctx.budget <= 0:
                 raise ToolRefusal("Tool budget exhausted. Wrap up now (report, finish or complete_review).")
             spend()
+            started = time.monotonic()
             try:
                 out = fn(**kwargs)
             except ToolRefusal as exc:
-                ws.log(ctx.name, fn.__name__, kwargs, f"error: {exc}")
+                ms = int((time.monotonic() - started) * 1000)
+                ws.log(ctx.name, fn.__name__, kwargs, f"error: {exc}", duration_ms=ms, status="refusal")
                 raise
             except Exception as exc:  # connector failures are information, not crashes
-                ws.log(ctx.name, fn.__name__, kwargs, f"error: {exc}")
+                ms = int((time.monotonic() - started) * 1000)
+                ws.log(ctx.name, fn.__name__, kwargs, f"error: {exc}", duration_ms=ms, status="error")
                 raise ToolRefusal(f"{type(exc).__name__}: {exc}") from exc
-            ws.log(ctx.name, fn.__name__, kwargs, out[:300])
+            ms = int((time.monotonic() - started) * 1000)
+            ws.log(ctx.name, fn.__name__, kwargs, out[:300], duration_ms=ms, status="ok")
             return out
 
         return wrapper

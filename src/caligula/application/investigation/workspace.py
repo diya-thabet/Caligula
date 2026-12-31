@@ -21,6 +21,7 @@ from caligula.application.evidence_store import EvidenceStore
 from caligula.application.investigation.control import RunControl
 from caligula.application.investigation.plan import EntityHint, Outcome, Task, TaskStatus
 from caligula.application.investigation.suspicions import Suspicion, SuspicionStatus, resolve
+from caligula.application.ports.llm import UsageRecord
 from caligula.application.ports.sources import (
     ArchiveSource,
     FunderRecords,
@@ -106,6 +107,9 @@ class TraceEntry:
     tool: str
     args: dict
     outcome: str
+    round: int = 0
+    duration_ms: int = 0
+    status: str = "ok"  # "ok" | "refusal" | "error"
 
 
 @dataclass
@@ -154,6 +158,7 @@ class Workspace:
     round: int = 1
     rejected: list[RejectedEvidence] = field(default_factory=list)
     trace: list[TraceEntry] = field(default_factory=list)
+    usage: list[UsageRecord] = field(default_factory=list)
     searches: list[Search] = field(default_factory=list)
     budget: int = 0  # default budget for a single-agent run
     summary: str | None = None
@@ -177,12 +182,17 @@ class Workspace:
     def finished(self) -> bool:
         return self.summary is not None
 
-    def log(self, agent: str, tool: str, args: dict, outcome: str) -> None:
+    def log(self, agent: str, tool: str, args: dict, outcome: str, *, duration_ms: int = 0, status: str = "ok") -> None:
         with self.lock:
-            entry = TraceEntry(len(self.trace) + 1, agent, tool, args, outcome)
+            entry = TraceEntry(len(self.trace) + 1, agent, tool, args, outcome,
+                               round=self.round, duration_ms=duration_ms, status=status)
             self.trace.append(entry)
         self.emit("tool", {"step": entry.step, "agent": agent, "tool": tool, "args": args, "outcome": outcome,
-                           "round": self.round})
+                           "round": entry.round})
+
+    def record_usage(self, record: UsageRecord) -> None:
+        with self.lock:
+            self.usage.append(record)
 
     def emit(self, kind: str, data: dict) -> None:
         for listener in list(self.listeners):
