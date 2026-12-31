@@ -159,18 +159,30 @@ class InvestigationTeam:
 
     # --- phases ----------------------------------------------------------------
 
-    def run(self, ws: Workspace, plan: Plan | None = None) -> TeamResult:
-        """Rounds of collection and review until the case is settled or exhausted, or a hard cap is hit."""
+    def run(
+        self,
+        ws: Workspace,
+        plan: Plan | None = None,
+        *,
+        start_round: int = 1,
+        on_round_complete: Callable[[Workspace, RoundSummary], None] | None = None,
+        prior_rounds: list[RoundSummary] | None = None,
+    ) -> TeamResult:
+        """Rounds of collection and review until the case is settled or exhausted, or a hard cap is hit.
+
+        Pass `start_round > 1` with a restored workspace to resume after a completed round checkpoint.
+        """
         ws.review_required = True
         if ws.scope_policy is None and self.analyst is not None:
             ws.scope_policy = self._scope_policy(ws)
         plan = plan or self.plan(ws)
-        self._apply_plan(ws, plan)
+        if start_round <= 1:
+            self._apply_plan(ws, plan)
         reports: dict[str, list[str]] = defaultdict(list)
-        rounds: list[RoundSummary] = []
-        review: str | None = None
+        rounds: list[RoundSummary] = list(prior_rounds or [])
+        review: str | None = ws.summary
         stop = "round_limit"
-        for n in range(1, self.max_rounds + 1):
+        for n in range(max(1, start_round), self.max_rounds + 1):
             ws.round = n
             if not ws.control.checkpoint():
                 stop = "stopped"
@@ -190,11 +202,13 @@ class InvestigationTeam:
                 break
             added = self._queue_challenges(ws, n + 1)
             self.emit("review", f"round {n}: {sum(p.status == 'pending' for p in ws.proposals)} pending proposals")
-            review = self._review(ws, n, reports)
+            review = self._review(ws, n, reports) or review
             added += self._queue_challenges(ws, n + 1)
             changed = {s.id: s.status.value for s in ws.resolve_suspicions()}
             rounds.append(self._summarise(ws, n, active, closed_before, added, rounds, changed))
             self.emit("round", json.dumps(vars(rounds[-1]), ensure_ascii=False))
+            if on_round_complete is not None:
+                on_round_complete(ws, rounds[-1])
             stop = "stopped" if ws.control.stopped else self._should_stop(ws, rounds)
             if stop:
                 break
@@ -228,7 +242,7 @@ class InvestigationTeam:
     def _apply_plan(ws: Workspace, plan: Plan) -> None:
         ws.entities, ws.window = plan.entities, plan.window
         for t in plan.tasks:
-            ws.add_task(**t.model_dump(exclude={"id", "status", "outcome", "note", "doc_ids"}))
+            ws.add_task(**t.model_dump(exclude={"id", "status", "outcome", "closed_round", "note", "doc_ids"}))
 
     def _collect_round(self, ws, active, budgets, n, reports) -> None:
         priority = priority_subclaims(ws) if n > 1 else set()
@@ -303,7 +317,7 @@ class InvestigationTeam:
         if not review:
             return review
         report = check_summary(ws, review, self.judge, verdict)
-        if report.failures and self.judge is not None:
+        if report.failures and self.judge is not None and not ws.control.stopped:
             self.emit("citations", f"{len(report.failures)} sentence(s) sent back to the reviewer")
             review = self._rewrite(ws, review, report) or review
             report = check_summary(ws, review, self.judge, verdict)
@@ -354,7 +368,7 @@ class InvestigationTeam:
         latest = {name: r[-1] for name, r in reports.items() if r}
         closed = [t.model_dump(include={"id", "specialist", "objective", "purpose", "outcome", "note", "doc_ids"},
                                mode="json")
-                  for t in ws.tasks if t.status == TaskStatus.DONE and t.round == n]
+                  for t in ws.tasks if t.status == TaskStatus.DONE and (t.closed_round or t.round) == n]
         queued = [f"{t.id} {t.specialist} ({t.purpose}): {t.objective[:100]}"
                   for t in ws.tasks if t.status == TaskStatus.OPEN and t.round > n]
         leads = [f"{lead.by}: {lead.note}" for lead in ws.leads_for("reviewer")]

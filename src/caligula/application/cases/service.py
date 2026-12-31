@@ -198,7 +198,8 @@ class CaseService:
             self._status(case, CaseStatus.RUNNING, f"plan approved by {by}")
 
         def work() -> None:
-            result = case.team.run(case.workspace, plan=case.plan)
+            result = case.team.run(case.workspace, plan=case.plan,
+                                   on_round_complete=lambda _ws, _summary: self._persist(case))
             case.result, case.verdict, case.review = result, result.verdict, result.review
             self._status(case, CaseStatus.IN_REVIEW, result.stop_reason)
 

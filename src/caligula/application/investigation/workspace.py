@@ -237,6 +237,7 @@ class Workspace:
             if unknown:
                 raise ValueError(f"unknown documents {unknown}")
             task.status, task.outcome, task.note, task.doc_ids = TaskStatus.DONE, outcome, note, doc_ids
+            task.closed_round = self.round
             self.ledger.append("task_closed", specialist, id=task.id, outcome=outcome.value, doc_ids=doc_ids)
             return task
 
@@ -259,7 +260,8 @@ class Workspace:
                     "specialists": sorted({t.specialist for t in tasks}),
                     "outcomes": {t.id: t.outcome.value if t.outcome else "open" for t in tasks},
                     "challenged": c.id in challenged
-                    or any(t.purpose == "challenge" and t.status == TaskStatus.DONE for t in tasks),
+                    or any(t.purpose == "challenge" and t.status == TaskStatus.DONE and t.outcome != Outcome.BLOCKED
+                           for t in tasks),
                 }
             return out
 

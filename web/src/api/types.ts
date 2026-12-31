@@ -60,7 +60,8 @@ export interface Task {
   id: string; specialist: string; objective: string; subclaim_ids: string[];
   purpose: "support" | "challenge" | "explore"; queries: string[]; urls: string[]; round: number;
   created_by: string; expectation_id: string | null; suspicion_id: string | null;
-  status: "open" | "done"; outcome: "found" | "partial" | "not_found" | "blocked" | null; note: string;
+  status: "open" | "done"; outcome: "found" | "partial" | "not_found" | "blocked" | null;
+  closed_round?: number | null; note: string;
   doc_ids: string[];
 }
 

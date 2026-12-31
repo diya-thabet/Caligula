@@ -110,6 +110,7 @@
     "status": "awaiting_plan_approval",
     "tasks": [
      {
+      "closed_round": null,
       "created_by": "planner",
       "doc_ids": [],
       "expectation_id": null,
@@ -131,6 +132,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": "C3.E1",
@@ -150,6 +152,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": "C5.E1",
@@ -169,6 +172,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": "C9.E1",
@@ -188,6 +192,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": "C11.E1",
@@ -207,6 +212,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -226,6 +232,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -245,6 +252,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -264,6 +272,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -283,6 +292,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -302,6 +312,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -321,6 +332,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -340,6 +352,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -359,6 +372,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -1108,6 +1122,7 @@
     "status": "in_review",
     "tasks": [
      {
+      "closed_round": null,
       "created_by": "planner",
       "doc_ids": [],
       "expectation_id": null,
@@ -1129,6 +1144,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": "C3.E1",
@@ -1148,6 +1164,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": "C5.E1",
@@ -1167,6 +1184,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": "C9.E1",
@@ -1186,6 +1204,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": "C11.E1",
@@ -1205,6 +1224,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -1224,6 +1244,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -1243,6 +1264,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -1262,6 +1284,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -1281,6 +1304,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -1300,6 +1324,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -1319,6 +1344,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -1338,6 +1364,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -1357,6 +1384,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -1376,6 +1404,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,
@@ -1395,6 +1424,7 @@
       "urls": []
      },
      {
+      "closed_round": null,
       "created_by": "code",
       "doc_ids": [],
       "expectation_id": null,

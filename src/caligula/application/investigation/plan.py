@@ -62,6 +62,7 @@ class Task(BaseModel):
     suspicion_id: str | None = None  # the suspicion this task tries to confirm or refute ("S1")
     status: TaskStatus = TaskStatus.OPEN
     outcome: Outcome | None = None
+    closed_round: int | None = None
     note: str = ""
     doc_ids: list[str] = Field(default_factory=list)
 
