@@ -57,3 +57,10 @@ def test_arabic_dates_and_decrees():
         "طبقا للأمر الحكومي عدد 412 لسنة 2026 والمرسوم عدد 2025-12 والقرار عدد 7 لسنة 2025"
     )
     assert decrees == ["2025-12", "2026-412", "2025-7"]
+
+
+def test_english_dates_and_usd_eur_amounts():
+    dates = extract_dates("Released November 18, 2026 and 3 Mar. 2026 (updated Oct 5, 2026).")
+    assert sorted(dates) == [date(2026, 3, 3), date(2026, 10, 5), date(2026, 11, 18)]
+    amounts = extract_amounts("Contract worth $45.5 million, plus €12 million and 2.3 billion dollars and USD 800,000.")
+    assert amounts == [45_500_000, 12_000_000, 2_300_000_000, 800_000]

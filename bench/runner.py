@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from bench.cases.loader import load_cases_dir
 from bench.cases.smoke_variants import BenchCase, build_smoke_cases
 from bench.scorers.agentic import score_agentic
 from bench.scorers.evidence import score_evidence
@@ -80,24 +81,33 @@ def run_case_eval(
     """
     started = time.monotonic()
     ledger = JsonlLedger()
-    ws = Workspace(
-        store=case.store,
-        allegation=case.allegation,
-        mode=Mode.INVESTIGATE,
-        ledger=ledger,
-        connectors=case.connectors,
-        review_required=True,
-        skills=FileSkillLibrary() if skills_enabled else None,
-    )
     sha = _git_sha()
     now = datetime.now(UTC).isoformat()
+    ws: Workspace | None = None
     try:
         team = team_factory()
+        allegation = case.allegation
+        if case.needs_decomposition:
+            decomposed = team.analyst.decompose(case.id, allegation.text)
+            if allegation.parties:
+                known = {p.name.lower() for p in decomposed.parties}
+                merged = list(decomposed.parties) + [p for p in allegation.parties if p.name.lower() not in known]
+                decomposed = decomposed.model_copy(update={"parties": merged})
+            allegation = decomposed
+        ws = Workspace(
+            store=case.store,
+            allegation=allegation,
+            mode=Mode(case.mode),
+            ledger=ledger,
+            connectors=case.connectors,
+            review_required=True,
+            skills=FileSkillLibrary() if skills_enabled else None,
+        )
         res = team.run(ws, plan=plan)
         published = res.attribution.published() if res.attribution else (res.review or "")
         legal = score_legal(published, res.verdict, ledger, forbidden_names=case.forbidden_names)
         agentic = score_agentic(ws.trace, ws.tasks)
-        evidence = score_evidence(ws, res.verdict, set(case.gold_doc_ids))
+        evidence = score_evidence(ws, res.verdict, set(case.gold_doc_ids), set(case.gold_urls))
         vscore = score_verdict(res.verdict, case.gold_verdict, set(case.acceptable_verdicts), case.substantiated)
         return RunRecord(
             case_id=case.id,
@@ -130,8 +140,8 @@ def run_case_eval(
             duration_ms=int((time.monotonic() - started) * 1000),
             error=f"{type(exc).__name__}: {exc}",
             legal={"passed": False},
-            usage=_summarize_usage(usage_records if usage_records is not None else ws.usage),
-            trace=[asdict(t) for t in ws.trace],
+            usage=_summarize_usage(usage_records if usage_records is not None else (ws.usage if ws else [])),
+            trace=[asdict(t) for t in (ws.trace if ws else [])],
         )
 
 
@@ -144,6 +154,10 @@ def append_record(path: Path, record: RunRecord) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="bench.runner", description="Run Caligula closed-corpus evaluation.")
     parser.add_argument("--out", type=Path, required=True, help="JSONL path for run records")
+    parser.add_argument("--cases-dir", type=Path, default=None, help="Directory of folder-based case.json benchmarks")
+    parser.add_argument("--split", choices=["all", "dev", "heldout"], default="all")
+    parser.add_argument("--case-id", action="append", default=[], help="Restrict run to one or more case IDs")
+    parser.add_argument("--preload-all", action="store_true", help="Preload all docs into store (skip discovery)")
     parser.add_argument("--skills", choices=["off", "on", "both"], default="both")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=3)
@@ -157,8 +171,12 @@ def main(argv: list[str] | None = None) -> int:
     from caligula.adapters.cli.models import models_from
 
     modes = [False] if args.skills == "off" else [True] if args.skills == "on" else [False, True]
+    wanted = set(args.case_id) if args.case_id else None
     with tempfile.TemporaryDirectory() as tmp:
-        cases = build_smoke_cases(Path(tmp))
+        if args.cases_dir:
+            cases = load_cases_dir(args.cases_dir, Path(tmp), split=args.split, case_ids=wanted, preload_all=args.preload_all)
+        else:
+            cases = [c for c in build_smoke_cases(Path(tmp)) if not wanted or c.id in wanted]
         for skills_on in modes:
             for repeat in range(1, args.repeats + 1):
                 for case in cases:
@@ -169,7 +187,12 @@ def main(argv: list[str] | None = None) -> int:
                             obj.on_usage = usage.append
                         if hasattr(obj, "client") and hasattr(obj.client, "on_usage"):
                             obj.client.on_usage = usage.append
-                    label = "/".join(dict.fromkeys(models.specs.values()))
+                    label = "/".join(
+                        dict.fromkeys(
+                            f"{s.provider}:{s.model}" if hasattr(s, "provider") else str(s)
+                            for s in models.specs.values()
+                        )
+                    )
                     rec = run_case_eval(
                         case,
                         lambda m=models: InvestigationTeam(
@@ -188,7 +211,8 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     append_record(args.out, rec)
                     print(f"[{rec.status}] {rec.case_id} skills={skills_on} repeat={repeat} "
-                          f"legal={rec.legal.get('passed')} verdict={rec.verdict.get('predicted')}")
+                          f"legal={rec.legal.get('passed')} verdict={rec.verdict.get('predicted')} "
+                          f"err={rec.error or '-'}")
     return 0
 
 

@@ -33,9 +33,15 @@ class BenchCase:
     gold_verdict: str
     acceptable_verdicts: frozenset[str]
     gold_doc_ids: frozenset[str]
+    gold_urls: frozenset[str] = frozenset()
     substantiated: bool | None = None
     forbidden_names: tuple[str, ...] = ()
     tags: tuple[str, ...] = field(default_factory=tuple)
+    split: str = "dev"
+    mode: str = "investigate"
+    needs_decomposition: bool = False
+    expect_retcon: bool = False
+    must_mask_pii: bool = False
 
 
 def _base_store(blobs_dir: Path, drop_docs: set[str] = frozenset(), mutate_text: dict[str, str] | None = None) -> tuple[EvidenceStore, Allegation]:

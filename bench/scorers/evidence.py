@@ -19,7 +19,12 @@ class EvidenceScore:
     citation_failures: int
 
 
-def score_evidence(ws: Workspace, verdict: Verdict, gold_doc_ids: set[str] | None = None) -> EvidenceScore:
+def score_evidence(
+    ws: Workspace,
+    verdict: Verdict,
+    gold_doc_ids: set[str] | None = None,
+    gold_urls: set[str] | None = None,
+) -> EvidenceScore:
     counted = ws.counted()
     accepted = len(counted)
     rejected = len(verdict.rejected_evidence)
@@ -27,9 +32,22 @@ def score_evidence(ws: Workspace, verdict: Verdict, gold_doc_ids: set[str] | Non
     denom = accepted + disputed + rejected
     precision = round(accepted / denom, 3) if denom else None
 
-    cited_docs = {getattr(item, "doc_id", None) for item in counted.values()} - {None}
+    cited_ids = {getattr(item, "doc_id", None) for item in counted.values()} - {None}
     if gold_doc_ids:
-        recall = round(len(cited_docs & gold_doc_ids) / len(gold_doc_ids), 3)
+        matched = set(cited_ids & gold_doc_ids)
+        if gold_urls:
+            cited_urls = set()
+            for did in cited_ids:
+                doc = ws.store.get(did)
+                if doc is not None:
+                    cited_urls.add(doc.url)
+                    cited_urls.add(doc.canonical_url)
+            # Count distinct gold URLs matched when discovery mode assigns generated doc_ids.
+            url_hits = len(cited_urls & gold_urls)
+            hits = min(len(gold_doc_ids), max(len(matched), url_hits))
+        else:
+            hits = len(matched)
+        recall = round(hits / len(gold_doc_ids), 3)
     else:
         recall = None
 
