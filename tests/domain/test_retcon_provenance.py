@@ -44,3 +44,14 @@ def test_versions_of_one_document_are_not_independent(store):
     add_doc(store, "v2", "80 TND", canonical_url=URL, day=2)
     clusters = origin_clusters(store.documents)
     assert clusters["v1"] == clusters["v2"]
+
+
+def test_third_version_of_retconned_page_stays_penalized(store):
+    from caligula.domain.services.retcon import retconned_ids
+
+    add_doc(store, "v1", "Montant : 120 000 000 TND.", canonical_url=URL, day=1)
+    add_doc(store, "v2", "Montant : 80 000 000 TND.", canonical_url=URL, day=5)
+    add_doc(store, "v3", "Montant : 80 000 000 TND. (copie)", canonical_url=URL, day=9)
+    flags = detect_retcons(store.documents.values())
+    assert len(flags) == 1
+    assert retconned_ids(store.documents.values(), flags) == {"v2", "v3"}

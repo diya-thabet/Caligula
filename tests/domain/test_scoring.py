@@ -191,3 +191,41 @@ def test_zero_amount_reference_does_not_crash_financial_check(store):
     ]
     v = build_verdict(store.corpus(), allegation(core=["C3"], financial_subclaim="C3"), [], figures)
     assert v.financial is None
+
+
+def test_duplicate_proven_spend_in_same_cluster_is_not_double_summed(store):
+    add_doc(store, "alloc", "montant alloué 120 000 000 TND", kind=SourceKind.ARCHIVE)
+    add_doc(store, "rep1", "dépense prouvée 60 000 000 TND", kind=SourceKind.AUDIT)
+    add_doc(store, "rep2", "selon le rapport, dépense prouvée 60 000 000 TND", kind=SourceKind.NEWS, cites=["rep1"])
+    figures = [
+        FinancialFigure(doc_id="alloc", role=AmountRole.ALLOCATED, amount_tnd=120e6, quote="120 000 000 TND"),
+        FinancialFigure(doc_id="rep1", role=AmountRole.PROVEN_SPEND, amount_tnd=60e6, quote="60 000 000 TND"),
+        FinancialFigure(doc_id="rep2", role=AmountRole.PROVEN_SPEND, amount_tnd=60e6, quote="60 000 000 TND"),
+    ]
+    v = build_verdict(store.corpus(), allegation(core=["C3"], financial_subclaim="C3"), [], figures)
+    assert v.financial.proven_spend_tnd == 60e6
+    assert v.financial.flagged
+
+
+def test_unused_disbursed_does_not_flag_single_origin_anomaly(store):
+    add_doc(store, "single", "alloué 120 000 000 TND ; comparable 60 000 000 TND", kind=SourceKind.ARCHIVE)
+    add_doc(store, "other", "décaissé 110 000 000 TND", kind=SourceKind.FOREIGN_MIRROR)
+    figures = [
+        FinancialFigure(doc_id="single", role=AmountRole.ALLOCATED, amount_tnd=120e6, quote="120 000 000 TND"),
+        FinancialFigure(doc_id="single", role=AmountRole.BENCHMARK, amount_tnd=60e6, quote="60 000 000 TND"),
+        FinancialFigure(doc_id="other", role=AmountRole.DISBURSED, amount_tnd=110e6, quote="110 000 000 TND"),
+    ]
+    v = build_verdict(store.corpus(), allegation(core=["C3"], financial_subclaim="C3"), [], figures)
+    assert not v.financial.flagged
+
+
+def test_empty_core_subclaims_returns_low_confidence_and_empty_hypothesis_is_open(store):
+    a = Allegation(
+        id="A", text="t", subject="s", claim_type="procurement",
+        subclaims=[SubClaim(id="C1", statement="s")],
+        hypotheses=[Hypothesis(id="H1", statement="empty", predicts={})],
+        core_subclaims=[],
+    )
+    v = build_verdict(store.corpus(), a, [], [])
+    assert v.confidence == "low"
+    assert v.hypotheses[0].status == "open"

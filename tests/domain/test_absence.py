@@ -40,6 +40,18 @@ def test_repeated_searches_of_one_register_are_one_origin(store):
     assert c1.support == round(1 - (1 - 0.4) * (1 - 0.425), 3)
 
 
+def test_repeated_captured_searches_of_one_register_collapse_to_one_origin(store):
+    add_doc(store, "tuneps_q1", "Aucun résultat pour 2026-017", canonical_url="https://tuneps.example/q1",
+            kind=SourceKind.ARCHIVE, day=20)
+    add_doc(store, "tuneps_q2", "Aucun résultat pour Rades-Fictive", canonical_url="https://tuneps.example/q2",
+            kind=SourceKind.ARCHIVE, day=21)
+    findings = [absent("tuneps", "tuneps_q1"), absent("tuneps", "tuneps_q2")]
+    v = build_verdict(store.corpus(), _case(), [], [], absences=findings)
+    [c1] = v.by_subclaim
+    assert c1.supporting_clusters == [["tuneps_q1", "tuneps_q2"]]
+    assert c1.support == 0.8  # counted once, not noisy-OR(0.8, 0.8) = 0.96
+
+
 def test_unverifiable_absences_are_rejected(store):
     add_doc(store, "early_capture", "Aucun résultat", kind=SourceKind.ARCHIVE, day=2)
     window_end = datetime(2026, 1, 15, tzinfo=UTC)

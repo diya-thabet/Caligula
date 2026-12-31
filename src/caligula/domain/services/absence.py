@@ -68,5 +68,5 @@ def weigh_absences(
             weight *= params.absence_uncaptured_factor
         label = f.doc_id or f"absence:{f.register_id}"
         out.append(WeighedEvidence(doc_id=label, subclaim_id=f.subclaim_id, relation=f.relation, kind="absence",
-                                   cluster=clusters[f.doc_id] if f.doc_id else label, weight=round(weight, 4)))
+                                   cluster=f"absence:{f.register_id}", weight=round(weight, 4)))
     return out

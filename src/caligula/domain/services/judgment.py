@@ -50,7 +50,7 @@ class Level(StrEnum):
 
 
 def estimative_term(p: float) -> str:
-    return next(term for bound, term in TERMS if p < bound)
+    return next((term for bound, term in TERMS if p < bound), "almost certain")
 
 
 def likelihood(allegation: Allegation, subclaims: dict[str, SubClaimResult]) -> tuple[float | None, str]:
@@ -80,7 +80,7 @@ def _weaknesses(c: SubClaimResult, v: Verdict, allegation: Allegation, params: P
         moderate.append(f"{c.id} rests on a single independent origin")
     side = Relation.CONTRADICTS if c.status == CONTRADICTED else Relation.SUPPORTS
     weights = [i.weight for i in v.weighed if i.subclaim_id == c.id and i.relation == side]
-    if c.id == allegation.financial_subclaim and v.financial is not None and v.financial.flagged:
+    if c.id == allegation.financial_subclaim and side == Relation.SUPPORTS and v.financial is not None and v.financial.flagged:
         weights.append(params.financial_check_weight)
     if weights and max(weights) < params.weak_source:
         moderate.append(f"{c.id} rests only on weak or self-serving sources")
@@ -112,13 +112,15 @@ def subclaim_judgment(
 def confidence(
     v: Verdict, allegation: Allegation, params: Params = DEFAULT_PARAMS, unchallenged: Iterable[str] = ()
 ) -> tuple[Level, list[str]]:
+    core = [c for c in v.by_subclaim if c.id in allegation.core_subclaims]
+    if not core:
+        return Level.LOW, ["no core sub-claims defined"]
     low: list[str] = []
     moderate: list[str] = []
-    for c in v.by_subclaim:
-        if c.id in allegation.core_subclaims:
-            lo, mo = _weaknesses(c, v, allegation, params)
-            low += lo
-            moderate += mo
+    for c in core:
+        lo, mo = _weaknesses(c, v, allegation, params)
+        low += lo
+        moderate += mo
     for d in v.depends_on:
         if d.changes_verdict:
             moderate.append(f"the verdict would change without {', '.join(d.origin)}")

@@ -44,8 +44,10 @@ _EVIDENCE_ID = re.compile(r"^E\d+$")
 _CASE_ID = re.compile(r"\b(?:[CHSTPE]\d+(?:\.E\d+)?)\b")
 _SCALE = {"k": 1e3, "mille": 1e3, "m": 1e6, "million": 1e6, "millions": 1e6, "md": 1e6, "mdt": 1e6,
           "milliard": 1e9, "milliards": 1e9, "bn": 1e9, "billion": 1e9, "billions": 1e9}
-_NUMBER = re.compile(rf"(?<![\w.,])(?P<num>{_NUM})\s*(?P<scale>{'|'.join(sorted(_SCALE, key=len, reverse=True))})?"
-                     r"(?![\w])")
+_NUMBER = re.compile(
+    rf"(?<![\w.,])(?P<num>{_NUM})\s*(?:(?P<scale>{'|'.join(sorted(_SCALE, key=len, reverse=True))})(?![\w])|(?P<pct>%))?"
+    r"(?![\w])"
+)
 _SMALL = 12
 # Capitalised words that are not names: calendar words (dates are checked as numbers).
 _CALENDAR = {
@@ -105,17 +107,32 @@ def numbers(text: str) -> list[tuple[float, float, bool]]:
     for m in _NUMBER.finditer(normalize_text(text)):
         raw = _parse_number(m.group("num"))
         scale = m.group("scale")
-        out.append((raw, raw * _SCALE.get(scale or "", 1), bool(scale)))
+        pct = m.group("pct")
+        out.append((raw, raw * _SCALE.get(scale or "", 1), bool(scale or pct)))
     return out
 
 
 def names(sentence: str) -> list[str]:
-    """Capitalised words other than the first word, calendar words and the case's ids."""
-    words = _NAME.findall(_bare(sentence))
-    first = _NAME.match(_bare(sentence).lstrip("«\"( "))
+    """Capitalised proper names, excluding calendar words, case ids, and plain sentence-initial words.
+
+    A sentence-initial word is still kept if it is an ALL-CAPS acronym (e.g. "STEG") or immediately
+    starts a multi-word proper name (e.g. "Karim Ben Salah").
+    """
+    bare = _bare(sentence)
+    stripped = bare.lstrip("«\"( ")
+    words = _NAME.findall(bare)
+    first = _NAME.match(stripped)
     if first and words and words[0] == first.group(0):
-        words = words[1:]
+        after_first = stripped[first.end() :]
+        part_of_multi = bool(re.match(r"\s+[A-ZÀ-ÖØ-Þ][\w'’-]*", after_first))
+        is_acronym = len(words[0]) > 1 and words[0].isupper()
+        if not part_of_multi and not is_acronym:
+            words = words[1:]
     return [w for w in words if len(w) > 1 and w.lower() not in _CALENDAR]
+
+
+def _contains_token(sources: str, token: str) -> bool:
+    return bool(re.search(rf"(?<![\w]){re.escape(fold(token))}(?![\w])", sources))
 
 
 def is_factual(sentence: str) -> bool:
@@ -150,7 +167,7 @@ def check_sentence(sentence: str, evidence: dict[str, Citable], withdrawn: set[s
     sources = fold(" ".join(f"{c.text} {c.context}" for c in cited))
     bare = _bare(sentence)
     for ref in _REFERENCE.findall(bare):
-        if ref not in sources:
+        if not _contains_token(sources, ref):
             reasons.append(f"the reference {ref} is in none of the cited sources")
     for raw, scaled, scaled_up in numbers(_REFERENCE.sub(" ", bare)):
         if not scaled_up and raw.is_integer() and raw <= _SMALL:
@@ -158,7 +175,7 @@ def check_sentence(sentence: str, evidence: dict[str, Citable], withdrawn: set[s
         if not (_matches(scaled, known) or _matches(raw, known_raw)):
             reasons.append(f"the figure {raw:g}{'' if scaled == raw else f' ({scaled:,.0f})'} is in none of the "
                            "cited evidence")
-    missing = [n for n in names(sentence) if fold(n) not in sources]
+    missing = [n for n in names(sentence) if not _contains_token(sources, n)]
     if missing:
         reasons.append(f"names {', '.join(missing)}, which the cited sources do not name")
     status = SentenceStatus.UNSUPPORTED if reasons else SentenceStatus.UNJUDGED

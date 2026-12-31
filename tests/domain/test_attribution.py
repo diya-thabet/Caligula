@@ -105,3 +105,18 @@ def test_the_published_summary_drops_failures_and_marks_partial_support():
     ])
     assert report.published() == "A [E1]. B [E2]. [partly supported] More work is needed."
     assert [s.text for s in report.failures] == ["C [E9].", "D 5 M."]
+
+
+def test_planted_faults_initial_name_small_percent_and_substring_match():
+    # Sentence-initial acronyms and multi-word proper nouns must not slip through uncited or ungrounded.
+    assert check("Karim Ben Salah took a bribe.").status == SentenceStatus.UNCITED
+    assert check("STEG signed the contract [E2].").status == SentenceStatus.UNSUPPORTED
+    assert check("Karim Ben Salah signed the contract [E2].").reasons == [
+        "names Karim, Ben, Salah, which the cited sources do not name"
+    ]
+    # Small percentage must be verified, not skipped as a small count <= 12.
+    assert check("The price included an 8% kickback [E1].").status == SentenceStatus.UNSUPPORTED
+    # Whole-word matching prevents short names/refs matching inside longer words/refs.
+    ev = {"E1": Citable("E1", "l'alimentation publique pour le marché 2026-0170", context="")}
+    assert check_sentence("It involved Ali [E1].", ev).status == SentenceStatus.UNSUPPORTED
+    assert check_sentence("Market 2026-017 was awarded [E1].", ev).status == SentenceStatus.UNSUPPORTED

@@ -21,6 +21,7 @@ from caligula.domain.model.verdict import (
     WeighedEvidence,
 )
 from caligula.domain.services.interest import Interest, interest, role_of
+from caligula.domain.services.retcon import retconned_ids
 
 # Inverse to how easily the accused party can silently change the source.
 SOURCE_WEIGHTS: dict[SourceKind, float] = {
@@ -79,7 +80,7 @@ def weigh_edges(
 ) -> list[WeighedEvidence]:
     """Weight of each validated edge: source kind, then the publisher's interest
     in this particular point, then the penalty for a rewritten version."""
-    retconned = {f.later_doc_id for f in retcons}
+    retconned = retconned_ids(documents.values(), retcons)
     out = []
     for e in edges:
         doc = documents[e.doc_id]
@@ -154,8 +155,14 @@ def evaluate_hypotheses(
     known = {SUPPORTED: True, CONTRADICTED: False}
     out = []
     for hyp in allegation.hypotheses:
+        if not hyp.predicts:
+            out.append(HypothesisResult(id=hyp.id, statement=hyp.statement, status="open",
+                                        reasons=["makes no predictions"]))
+            continue
         reasons, falsified, open_ = [], False, False
         for claim_id, predicted in hyp.predicts.items():
+            if claim_id not in subclaims:
+                continue
             observed = known.get(subclaims[claim_id].status)
             if observed is None:
                 open_ = True
@@ -175,14 +182,15 @@ def detect_financial_anomaly(
     retcons: list[RetconFlag],
     clusters: dict[str, str],
     params: Params = DEFAULT_PARAMS,
+    retconned: set[str] | None = None,
 ) -> FinancialAnomaly | None:
     """discrepancy = committed amount - what the work can be shown to cost.
 
     Figures from a version that was rewritten after an earlier attested copy
     are excluded; the attested copy is used instead.
     """
-    retconned = {f.later_doc_id for f in retcons}
-    usable = [f for f in figures if f.doc_id not in retconned]
+    excluded = {f.later_doc_id for f in retcons} if retconned is None else retconned
+    usable = [f for f in figures if f.doc_id not in excluded]
 
     def pick(role: AmountRole) -> list[FinancialFigure]:
         return [f for f in usable if f.role == role]
@@ -195,6 +203,13 @@ def detect_financial_anomaly(
     if ref.amount_tnd <= 0:
         return None
     if spend[0].role == AmountRole.PROVEN_SPEND:
+        # Deduplicate repeated reports of spend within the same origin cluster.
+        by_cluster: dict[str, FinancialFigure] = {}
+        for f in spend:
+            cid = clusters[f.doc_id]
+            if cid not in by_cluster or f.amount_tnd > by_cluster[cid].amount_tnd:
+                by_cluster[cid] = f
+        spend = list(by_cluster.values())
         proven = sum(f.amount_tnd for f in spend)
     else:
         # Several comparables: take the most expensive, so doubt favours the accused.
@@ -202,6 +217,7 @@ def detect_financial_anomaly(
         proven = spend[0].amount_tnd
     discrepancy = ref.amount_tnd - proven
     ratio = discrepancy / ref.amount_tnd
+    calc_independent = len({clusters[f.doc_id] for f in [ref, *spend]})
     used = [ref, *spend, *(f for f in pick(AmountRole.DISBURSED) if f is not ref)]
     independent = len({clusters[f.doc_id] for f in used})
     return FinancialAnomaly(
@@ -211,6 +227,6 @@ def detect_financial_anomaly(
         discrepancy_tnd=discrepancy,
         discrepancy_ratio=round(ratio, 3),
         independent_clusters=independent,
-        flagged=ratio > params.anomaly_ratio and independent >= params.anomaly_min_clusters,
+        flagged=ratio > params.anomaly_ratio and calc_independent >= params.anomaly_min_clusters,
         figures=used,
     )

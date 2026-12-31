@@ -17,7 +17,7 @@ from caligula.domain.services.absence import validate_absences, weigh_absences
 from caligula.domain.services.ach import build_matrices
 from caligula.domain.services.judgment import confidence, likelihood
 from caligula.domain.services.provenance import group_by_cluster, origin_clusters
-from caligula.domain.services.retcon import detect_retcons
+from caligula.domain.services.retcon import detect_retcons, retconned_ids
 from caligula.domain.services.scoring import (
     CONTRADICTED,
     DEFAULT_PARAMS,
@@ -57,13 +57,17 @@ def build_verdict(
         origins.setdefault(item.cluster, set()).add(item.doc_id)
     for fig in verdict.financial.figures if verdict.financial else []:
         origins.setdefault(clusters[fig.doc_id], set()).add(fig.doc_id)
+    for flag in verdict.retcon_flags:
+        cluster = clusters[flag.earlier_doc_id]
+        if cluster not in origins:
+            origins[cluster] = {flag.earlier_doc_id, flag.later_doc_id}
 
     def without(cluster: str) -> Verdict:
         kept = {i: d for i, d in corpus.documents.items() if clusters[i] != cluster}
         return _assess(
             Corpus(kept, corpus.intact), allegation,
             [e for e in edges if e.doc_id in kept], [f for f in figures if f.doc_id in kept],
-            [a for a in absences if (a.doc_id in kept if a.doc_id else f"absence:{a.register_id}" != cluster)],
+            [a for a in absences if f"absence:{a.register_id}" != cluster and (a.doc_id is None or a.doc_id in kept)],
             params)
 
     verdict.depends_on = dependencies(verdict, ((c, sorted(m)) for c, m in origins.items()), without)
@@ -91,9 +95,11 @@ def _assess(
     weighed += weigh_absences(absences, clusters, params)
     subclaims = score_subclaims(allegation, weighed, params)
 
-    financial = detect_financial_anomaly(figures, retcons, clusters, params)
+    financial = detect_financial_anomaly(
+        figures, retcons, clusters, params, retconned=retconned_ids(corpus.documents.values(), retcons)
+    )
     matrix_items = list(weighed)
-    if financial and allegation.financial_subclaim:
+    if financial and allegation.financial_subclaim and allegation.financial_subclaim in subclaims:
         figure_clusters = group_by_cluster({f.doc_id for f in financial.figures}, clusters)
         result = subclaims[allegation.financial_subclaim]
         if _apply_financial(result, financial.flagged, figure_clusters, params.financial_check_weight):
