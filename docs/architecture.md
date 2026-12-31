@@ -98,22 +98,24 @@ src/caligula/
 │                               sensitivity, judgment, verdict, attribution, names, privacy,
 │                               intake_policy, red_flags, ledger_chain
 ├── application/
-│   ├── ports/                  repository, blobs, ledger, sources, extraction, llm
+│   ├── ports/                  storage, sources, llm (incl. UsageRecord), skills
 │   ├── usecases/               intake, decompose, evaluate_case, calibration, publication
-│   ├── cases/                  service (lifecycle and checkpoints), events
-│   └── investigation/          workspace, plan, toolkit, prompts, brief, suspicions,
+│   ├── cases/                  service (lifecycle, checkpoints, hydration), events, snapshot
+│   └── investigation/          workspace, control, plan, toolkit, prompts, brief, suspicions,
 │                               attribution, single_agent, team
 └── adapters/
-    ├── persistence/            memory, postgres (+ schema.sql), blob_fs, ledger_jsonl, search
-    ├── sources/                wayback, worldbank, web, web_search, telegram
-    ├── media/                  text_extraction (PDF, OCR), image_sanitizer
+    ├── persistence/            memory, postgres (+ schema.sql, pooled), cases_pg, blob_fs,
+    │                           ledger_jsonl, ledger_postgres, search
+    ├── sources/                wayback, worldbank, web (SSRF-guarded), web_search, telegram
+    ├── media/                  text_extraction (PDF, OCR fra+eng, HTML), image_sanitizer
     ├── llm/                    analyst_base (prompts, schemas), claude_analyst, claude_runner,
     │                           openai_compat, tool_schema
+    ├── skills/                 library (FileSkillLibrary) + playbooks/*.md
     ├── presenters/             markdown_report, analytic, analysis, evolution, case_views,
     │                           public_reply, cli_summary
-    ├── api/                    app (HTTP API for the interface, FastAPI)
+    ├── api/                    app (HTTP API + async SSE for the interface, FastAPI)
     ├── fixtures/               case_directory
-    └── cli/                    main (argument parsing), bootstrap and models (composition root)
+    └── cli/                    main, commands, bootstrap and models (composition root)
 ```
 
 | Layer | May import | Must not import |
