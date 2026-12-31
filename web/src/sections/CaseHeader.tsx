@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CircleDot, Pause, Play, Square } from "lucide-react";
+import { Pause, Play, Square } from "lucide-react";
 import { api } from "../api/client";
 import type { CaseOverview } from "../api/types";
 import { ago } from "../components/Query";
@@ -35,8 +35,12 @@ function RunControls({ c }: { c: CaseOverview }) {
           <Play size={14} /> Resume
         </button>
       )}
-      <button className="btn danger" disabled={!user || act.isPending} title={title}
-              onClick={() => window.confirm("Stop the investigation? What was recorded still counts.") && act.mutate("stop")}>
+      <button
+        className="btn danger"
+        disabled={!user || act.isPending}
+        title={title}
+        onClick={() => window.confirm("Stop the investigation? What was recorded still counts.") && act.mutate("stop")}
+      >
         <Square size={14} /> Stop
       </button>
       {act.isError && <span className="error-text small">{(act.error as Error).message}</span>}
@@ -44,7 +48,7 @@ function RunControls({ c }: { c: CaseOverview }) {
   );
 }
 
-/** The judgment, given the room it deserves: size and space, never a status hue. */
+/** The judgment, given the room it deserves: serif weight and archival rules, never a status hue. */
 function Assessment({ c }: { c: CaseOverview }) {
   const a = c.assessment;
   if (!a) {
@@ -60,26 +64,26 @@ function Assessment({ c }: { c: CaseOverview }) {
   }
   return (
     <div className="verdict-panel" data-testid="assessment">
-      <span className="stack" style={{ gap: 2 }}>
+      <span className="verdict-cell">
         <span className="label">Verdict</span>
         <VerdictBadge verdict={a.verdict} />
       </span>
-      <span className="stack" style={{ gap: 2 }}>
+      <span className="verdict-cell">
         <span className="label">Core facts</span>
         <span className="verdict-word">{a.likelihood_term}</span>
       </span>
-      <span className="stack" style={{ gap: 2 }}>
+      <span className="verdict-cell">
         <span className="label">Confidence</span>
         <ConfidenceMeter level={a.confidence} />
       </span>
-      <span className="stack" style={{ gap: 2 }}>
+      <span className="verdict-cell">
         <span className="label">Basis</span>
         <span className="small">{a.final ? "final" : "so far"}</span>
       </span>
       {c.stop_reason && (
-        <span className="stack" style={{ gap: 2 }}>
+        <span className="verdict-cell">
           <span className="label">Stopped</span>
-          <span className="small">{STOPS[c.stop_reason] ?? c.stop_reason}</span>
+          <span className="small muted">{STOPS[c.stop_reason] ?? c.stop_reason}</span>
         </span>
       )}
     </div>
@@ -87,45 +91,54 @@ function Assessment({ c }: { c: CaseOverview }) {
 }
 
 export function CaseHeader({ c }: { c: CaseOverview }) {
-  const live = c.status === "running" || c.status === "paused";
   return (
-    <div className="case-header">
-      <div className="row">
-        <span className="mono muted">{c.id}</span>
-        {live && <CircleDot size={13} aria-hidden style={{ color: c.status === "running" ? "var(--accent)" : "var(--text-3)" }} />}
+    <header className="case-header">
+      <div className="case-header-top">
+        <span className="case-id-tag">{c.id}</span>
+        {c.status === "running" && <span className="pulse" aria-hidden />}
         <CaseStatusBadge status={c.status} />
-        <span className="faint">{c.mode === "factcheck" ? "fact-check" : "investigation"}
-          {c.claim_type ? ` · ${c.claim_type.replaceAll("_", " ")}` : ""}</span>
+        <span className="faint">
+          {c.mode === "factcheck" ? "Fact-check" : "Investigation"}
+          {c.claim_type ? ` — ${c.claim_type.replaceAll("_", " ")}` : ""}
+        </span>
         <span className="spacer" />
         {c.sign_off ? (
-          <span className="small">Approved by <b>{c.sign_off.by}</b>, {c.sign_off.at.slice(0, 16).replace("T", " ")}</span>
+          <span className="small muted">
+            Approved by <b style={{ color: "var(--text)" }}>{c.sign_off.by}</b>, {c.sign_off.at.slice(0, 16).replace("T", " ")}
+          </span>
         ) : <span className="badge s-neutral">Draft</span>}
         <RunControls c={c} />
       </div>
-      <div className="claim">{c.claim}</div>
-      <Assessment c={c} />
+
+      <div className="case-header-main">
+        <p className="claim" dir="auto">{c.claim}</p>
+        <Assessment c={c} />
+      </div>
+
       <div className="meta-rail">
         {c.parties.length > 0 && (
-          <span className="kv"><span className="k">parties</span>
-            <span>{c.parties.map((p) => `${p.name} (${p.role})`).join("; ")}</span></span>
+          <span className="kv">
+            <span className="k">Parties</span>
+            <span>{c.parties.map((p) => `${p.name} (${p.role})`).join("; ")}</span>
+          </span>
         )}
-        {c.rounds > 0 && <span className="kv"><span className="k">rounds</span>{c.rounds}</span>}
+        {c.rounds > 0 && <span className="kv"><span className="k">Rounds</span><span>{c.rounds}</span></span>}
         {c.counts && c.counts.tool_calls > 0 && (
-          <span className="kv"><span className="k">tool calls</span>{c.counts.tool_calls}</span>
+          <span className="kv"><span className="k">Tool calls</span><span>{c.counts.tool_calls}</span></span>
         )}
         {c.counts && c.counts.evidence > 0 && (
-          <span className="kv"><span className="k">evidence</span>{c.counts.evidence}</span>
+          <span className="kv"><span className="k">Evidence</span><span>{c.counts.evidence}</span></span>
         )}
         {c.counts && c.counts.documents > 0 && (
-          <span className="kv"><span className="k">documents</span>{c.counts.documents}</span>
+          <span className="kv"><span className="k">Documents</span><span>{c.counts.documents}</span></span>
         )}
         {c.counts && c.counts.open_suspicions > 0 && (
-          <span className="kv"><span className="k">open suspicions</span>{c.counts.open_suspicions}</span>
+          <span className="kv"><span className="k">Open suspicions</span><span>{c.counts.open_suspicions}</span></span>
         )}
-        <span className="kv"><span className="k">opened by</span>{c.created_by}</span>
-        <span className="kv"><span className="k">last activity</span>{ago(c.last_activity)}</span>
+        <span className="kv"><span className="k">Opened by</span><span>{c.created_by}</span></span>
+        <span className="kv"><span className="k">Last activity</span><span>{ago(c.last_activity)}</span></span>
       </div>
-      {c.note && c.status !== "in_review" && <div className="faint" style={{ marginTop: 6 }}>{c.note}</div>}
-    </div>
+      {c.note && c.status !== "in_review" && <div className="faint">{c.note}</div>}
+    </header>
   );
 }

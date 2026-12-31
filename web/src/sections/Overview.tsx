@@ -19,23 +19,31 @@ function Alerts({ caseId }: { caseId: string }) {
   const decisive = claims.data?.depends_on?.filter((d) => d.changes_verdict) ?? [];
   if (!rewrites.length && !contested.length && !decisive.length) return null;
   return (
-    <div className="stack" style={{ gap: 6 }}>
+    <div className="stack" style={{ gap: 8 }}>
       {rewrites.map((r) => (
         <div key={r.doc_id} className="alert warn">
           <TriangleAlert size={16} />
-          <span><b>Record rewritten</b>: <span className="mono">{r.earlier_doc_id}</span> →{" "}
+          <span>
+            <b>Record rewritten</b>: <span className="mono">{r.earlier_doc_id}</span> →{" "}
             <button className="chip" onClick={() => openDocument(r.doc_id!)}>{r.doc_id}</button> {r.text}
-            {r.needs_review && " (OCR text: verify against the scan)"}</span>
+            {r.needs_review && " (OCR text: verify against the scan)"}
+          </span>
         </div>
       ))}
       {contested.map((c) => (
-        <div key={c.id} className="alert warn"><TriangleAlert size={16} />
-          <span><b>Contested</b>: <span className="mono">{c.id}</span> {c.statement}</span></div>
+        <div key={c.id} className="alert warn">
+          <TriangleAlert size={16} />
+          <span><b>Contested</b>: <span className="mono">{c.id}</span> {c.statement}</span>
+        </div>
       ))}
       {decisive.map((d) => (
-        <div key={d.origin.join()} className="alert info"><TriangleAlert size={16} />
-          <span><b>Single origin</b>: without <span className="mono">{d.origin.join(", ")}</span>,{" "}
-            {d.changes.join("; ").replaceAll(" -> ", " → ").replaceAll("_", " ")}</span></div>
+        <div key={d.origin.join()} className="alert info">
+          <TriangleAlert size={16} />
+          <span>
+            <b>Single origin</b>: without <span className="mono">{d.origin.join(", ")}</span>,{" "}
+            {d.changes.join("; ").replaceAll(" -> ", " → ").replaceAll("_", " ")}
+          </span>
+        </div>
       ))}
     </div>
   );
@@ -50,7 +58,7 @@ const BANDS: { key: string; cls: string; label: string }[] = [
   { key: "contradicted", cls: "bad", label: "contradicted" },
 ];
 
-/** The case's shape in one glance: counts by status, and how the sub-claims divide. */
+/** Unified archival ledger strip: counts by status, and how the sub-claims divide. */
 function StatStrip({ view }: { view: ClaimsView }) {
   const c = useCaseContext();
   const total = view.subclaims.length;
@@ -61,38 +69,39 @@ function StatStrip({ view }: { view: ClaimsView }) {
   const unchallenged = view.subclaims.filter((s) => !s.challenged && s.status === "supported").length;
   const noEvidence = view.subclaims.filter((s) => s.evidence.supports.length === 0 && s.evidence.contradicts.length === 0).length;
   const mostOrigins = view.subclaims.reduce(
-    (n, s) => Math.max(n, s.independent_origins.for, s.independent_origins.against), 0);
+    (n, s) => Math.max(n, s.independent_origins.for, s.independent_origins.against), 0,
+  );
 
   return (
-    <div className="stack" style={{ gap: 10 }}>
-      <div className="stat-strip">
-        <div className="stat-tile">
+    <div className="ledger-strip">
+      <div className="ledger-cells">
+        <div className="ledger-cell">
           <span className="value accent">{total}</span>
           <span className="label">Sub-claims</span>
           <span className="sub">{view.hypotheses.length} hypotheses</span>
         </div>
-        <div className="stat-tile">
+        <div className="ledger-cell">
           <span className="value">{c.counts?.evidence ?? 0}</span>
           <span className="label">Evidence items</span>
           <span className="sub">{c.counts?.pending_proposals ?? 0} awaiting review</span>
         </div>
-        <div className="stat-tile">
+        <div className="ledger-cell">
           <span className="value">{c.counts?.documents ?? 0}</span>
           <span className="label">Documents</span>
           <span className="sub">up to {mostOrigins} independent origins</span>
         </div>
-        <div className="stat-tile">
+        <div className="ledger-cell">
           <span className="value">{noEvidence}</span>
           <span className="label">No evidence yet</span>
           <span className="sub">unresolved sub-claims</span>
         </div>
-        <div className="stat-tile">
+        <div className="ledger-cell">
           <span className="value">{unchallenged}</span>
           <span className="label">Never challenged</span>
-          <span className="sub">supported but untested</span>
+          <span className="sub">supported, untested</span>
         </div>
       </div>
-      <div className="stack" style={{ gap: 6 }}>
+      <div className="ledger-dist">
         <div className="distribution" role="img" aria-label={shown.map((b) => `${counts.get(b.key)} ${b.label}`).join(", ")}>
           {shown.map((b) => (
             <i key={b.key} className={b.cls} style={{ width: `${((counts.get(b.key) ?? 0) / total) * 100}%` }} />
@@ -101,7 +110,7 @@ function StatStrip({ view }: { view: ClaimsView }) {
         <div className="distribution-legend">
           {shown.map((b) => (
             <span className="key" key={b.key}>
-              <span className={`swatch distribution ${b.cls}`} style={{ background: `var(--${b.cls === "weak" ? "warn" : b.cls})` }} />
+              <span className="swatch" style={{ background: `var(--${b.cls === "weak" ? "warn" : b.cls})` }} />
               {counts.get(b.key)} {b.label}
             </span>
           ))}
@@ -116,7 +125,7 @@ export function Overview() {
   const q = useCaseView(c.id, "analysis", api.analysis);
   const claims = useCaseView(c.id, "claims", api.claims);
   return (
-    <div className="stack">
+    <div className="stack" style={{ gap: 20 }}>
       <LegalCheckpoint />
       <Alerts caseId={c.id} />
       <Query q={claims}>
@@ -124,12 +133,14 @@ export function Overview() {
       </Query>
       <Query q={q}>
         {({ sections }) => sections.length === 0 ? (
-          <div className="empty">{c.status === "refused" ? `Refused by the legal policy: ${c.note}`
-            : c.status === "failed" ? `The case failed: ${c.note}` : "No assessment yet: the investigation has not started."}</div>
+          <div className="empty">
+            {c.status === "refused" ? `Refused by the legal policy: ${c.note}`
+              : c.status === "failed" ? `The case failed: ${c.note}` : "No assessment yet: the investigation has not started."}
+          </div>
         ) : (
-          <div className="stack">
+          <div className="stack" style={{ gap: 16 }}>
             {sections.map((s, i) => (
-              <section key={s.title} className={i === 0 ? "card" : ""}>
+              <section key={s.title} className={`overview-section ${i === 0 ? "lead" : ""}`}>
                 <h2 className="section-title">{s.title}</h2>
                 <Markdown text={s.markdown} />
               </section>

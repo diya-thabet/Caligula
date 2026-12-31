@@ -1,4 +1,4 @@
-import { Moon, Scale, Sun, UserRound } from "lucide-react";
+import { Monitor, Moon, Scale, Sun, UserRound } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useUser } from "../hooks";
@@ -33,13 +33,16 @@ export function Topbar() {
     return t;
   });
   const nextTheme = theme === "system" ? "dark" : theme === "dark" ? "light" : "system";
+  const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
 
   return (
     <header className="topbar">
-      <Link to="/" className="row brand" style={{ color: "var(--text)" }}>
-        <Scale size={16} /> Caligula
+      <Link to="/" className="brand">
+        <span className="brand-mark" aria-hidden><Scale size={14} /></span>
+        Caligula
       </Link>
-      <span className="faint tagline">investigation workspace</span>
+      <span className="topbar-sep" aria-hidden />
+      <span className="topbar-crumb">Investigation desk</span>
       <span className="spacer" />
       {editing ? (
         <form
@@ -53,18 +56,35 @@ export function Topbar() {
           }}
         >
           <label className="small muted" htmlFor="acting-as">Acting as</label>
-          <input id="acting-as" className="input" style={{ width: 200 }} value={draft}
-                 placeholder="Your name and role" onChange={(e) => setDraft(e.target.value)} />
+          <input
+            id="acting-as"
+            className="input"
+            style={{ width: 200, padding: "4px 9px" }}
+            value={draft}
+            placeholder="Your name and role"
+            onChange={(e) => setDraft(e.target.value)}
+          />
           <button className="btn" type="submit">Save</button>
         </form>
       ) : (
-        <button className="btn ghost" onClick={() => setEditing(true)} title="Recorded in the ledger with every decision">
-          <UserRound size={14} /> {user}
+        <button
+          className="identity-btn"
+          onClick={() => setEditing(true)}
+          title="Recorded in the ledger with every decision"
+        >
+          <UserRound size={13} /> {user}
         </button>
       )}
-      <button className="btn ghost" aria-label={`Theme: ${theme}`} title={`Theme: ${theme}`}
-              onClick={() => { applyTheme(nextTheme); setTheme(nextTheme); }}>
-        {theme === "dark" ? <Moon size={14} /> : <Sun size={14} />} {theme}
+      <button
+        className="btn ghost small"
+        aria-label={`Theme: ${theme}`}
+        title={`Theme: ${theme}`}
+        onClick={() => {
+          applyTheme(nextTheme);
+          setTheme(nextTheme);
+        }}
+      >
+        <ThemeIcon size={14} /> {theme}
       </button>
     </header>
   );

@@ -17,26 +17,32 @@ import { Summary } from "./Summary";
 import { Suspicions } from "./Suspicions";
 import { Timeline } from "./Timeline";
 
+export type SectionGroup = "Dossier" | "Evidence" | "Process";
+
+export const SECTION_GROUPS: SectionGroup[] = ["Dossier", "Evidence", "Process"];
+
 export interface Section {
   path: string;
   label: string;
+  group: SectionGroup;
   Icon: LucideIcon;
   Component: ComponentType;
   count?: (c: CaseOverview) => number | undefined;
 }
 
-// The case's left rail, in the order of docs/ui.md §3.
 export const SECTIONS: Section[] = [
-  { path: "", label: "Overview", Icon: BookOpen, Component: Overview },
-  { path: "plan", label: "Plan", Icon: Route, Component: Plan },
-  { path: "activity", label: "Activity", Icon: ActivityIcon, Component: Activity, count: (c) => c.counts?.tool_calls },
-  { path: "claims", label: "Claims", Icon: ListChecks, Component: Claims },
-  { path: "hypotheses", label: "Hypotheses", Icon: Layers, Component: Hypotheses },
-  { path: "evidence", label: "Evidence", Icon: Scale, Component: Evidence, count: (c) => c.counts?.evidence },
-  { path: "documents", label: "Documents", Icon: FileText, Component: Documents, count: (c) => c.counts?.documents },
-  { path: "timeline", label: "Timeline", Icon: CalendarClock, Component: Timeline },
-  { path: "suspicions", label: "Suspicions", Icon: Eye, Component: Suspicions, count: (c) => c.counts?.open_suspicions },
-  { path: "summary", label: "Summary", Icon: TextSearch, Component: Summary },
-  { path: "casefile", label: "Case file", Icon: Signature, Component: CaseFile },
-  { path: "audit", label: "Audit log", Icon: ScrollText, Component: Audit },
+  { path: "", label: "Overview", group: "Dossier", Icon: BookOpen, Component: Overview },
+  { path: "summary", label: "Summary", group: "Dossier", Icon: TextSearch, Component: Summary },
+  { path: "casefile", label: "Case file", group: "Dossier", Icon: Signature, Component: CaseFile },
+
+  { path: "claims", label: "Claims", group: "Evidence", Icon: ListChecks, Component: Claims },
+  { path: "hypotheses", label: "Hypotheses", group: "Evidence", Icon: Layers, Component: Hypotheses },
+  { path: "evidence", label: "Evidence", group: "Evidence", Icon: Scale, Component: Evidence, count: (c) => c.counts?.evidence },
+  { path: "documents", label: "Documents", group: "Evidence", Icon: FileText, Component: Documents, count: (c) => c.counts?.documents },
+  { path: "timeline", label: "Timeline", group: "Evidence", Icon: CalendarClock, Component: Timeline },
+
+  { path: "plan", label: "Plan", group: "Process", Icon: Route, Component: Plan },
+  { path: "activity", label: "Activity", group: "Process", Icon: ActivityIcon, Component: Activity, count: (c) => c.counts?.tool_calls },
+  { path: "suspicions", label: "Suspicions", group: "Process", Icon: Eye, Component: Suspicions, count: (c) => c.counts?.open_suspicions },
+  { path: "audit", label: "Audit log", group: "Process", Icon: ScrollText, Component: Audit },
 ];

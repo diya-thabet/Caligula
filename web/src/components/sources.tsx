@@ -1,4 +1,4 @@
-// One icon per source kind, the same everywhere a source is cited, with its reliability tier.
+// One icon and categorical dot per source kind, the same everywhere a source is cited.
 import {
   Archive, Building, Camera, ChartColumn, Coins, Globe, MessagesSquare, Newspaper, Satellite, SearchX, ShieldCheck,
   type LucideIcon,
@@ -18,9 +18,19 @@ export const SOURCE_ICONS: Record<string, LucideIcon> = {
   amount: Coins,
 };
 
+export function SourceDot({ kind }: { kind: string }) {
+  const cls = kind in SOURCE_ICONS ? `k-${kind}` : "k-default";
+  return <span className={`dot ${cls}`} aria-hidden />;
+}
+
 export function SourceIcon({ kind, size = 14 }: { kind: string; size?: number }) {
   const Icon = SOURCE_ICONS[kind] ?? Newspaper;
-  return <Icon size={size} aria-label={kind.replaceAll("_", " ")} style={{ flex: "none" }} />;
+  return (
+    <span className="row" style={{ gap: 5, display: "inline-flex", flex: "none" }}>
+      <SourceDot kind={kind} />
+      <Icon size={size} aria-label={kind.replaceAll("_", " ")} style={{ flex: "none", color: "var(--text-2)" }} />
+    </span>
+  );
 }
 
 export function SourceLine({ kind, publisher, reliability, date }: {
@@ -29,8 +39,8 @@ export function SourceLine({ kind, publisher, reliability, date }: {
   return (
     <span className="row small" style={{ gap: 6 }}>
       <SourceIcon kind={kind} />
-      <span>{publisher}</span>
-      <span className="faint">· {reliability}{date ? ` · ${date.slice(0, 10)}` : ""}</span>
+      <span style={{ fontWeight: 500 }}>{publisher}</span>
+      <span className="faint">{reliability}{date ? ` · ${date.slice(0, 10)}` : ""}</span>
     </span>
   );
 }
