@@ -28,7 +28,7 @@ function EvidenceDetail({ caseId, id }: { caseId: string; id: string }) {
             </div>
             {e.source && (
               <div className="inspector-section">
-                <DocumentViewer caseId={caseId} docId={e.source.doc_id} focus={id} />
+                <DocumentViewer caseId={caseId} docId={e.source.doc_id} focus={id} embedded />
               </div>
             )}
           </div>
@@ -54,7 +54,7 @@ export function EvidenceSummary({ e }: { e: EvidenceItem }) {
       {e.type === "amount" && (
         <div className="stack" style={{ gap: 6 }}>
           <div>
-            <b className="serif" style={{ fontSize: 16 }}>{formatTnd(e.amount_tnd!)}</b>{" "}
+            <b className="serif" style={{ fontSize: 18 }}>{formatTnd(e.amount_tnd!)}</b>{" "}
             <span className="muted">({e.role})</span>
           </div>
           <blockquote className="quote" dir="auto">« {e.quote} »</blockquote>
@@ -71,8 +71,8 @@ export function EvidenceSummary({ e }: { e: EvidenceItem }) {
           <div>Nothing found in <b>{e.register_name}</b></div>
           <div className="small">Query: <span className="mono">{e.query}</span></div>
           <div className="faint">
-            Searched {e.searched_at?.slice(0, 10)} ·
-            {e.capture ? <> capture <span className="mono">{e.capture}</span></> : " no capture of the empty result stored: counts half"}
+            Searched {e.searched_at?.slice(0, 10)}{" "}
+            {e.capture ? <>capture <span className="mono">{e.capture}</span></> : "no capture of the empty result stored: counts half"}
           </div>
         </div>
       )}
@@ -86,10 +86,12 @@ export function EvidenceSummary({ e }: { e: EvidenceItem }) {
         />
       )}
 
-      <div className="row small muted">
-        {e.weight != null && <span>weight <span className="mono">{e.weight.toFixed(2)}</span> (computed)</span>}
-        {e.origin && <span>· origin <span className="mono">{e.origin}</span></span>}
-      </div>
+      {(e.weight != null || e.origin) && (
+        <div className="row small muted" style={{ gap: 12 }}>
+          {e.weight != null && <span>weight <span className="mono">{e.weight.toFixed(2)}</span> (computed)</span>}
+          {e.origin && <span>origin <span className="mono">{e.origin}</span></span>}
+        </div>
+      )}
 
       {e.publisher_interest && e.publisher_interest !== "none" && (
         <div className="alert info small">{INTEREST[e.publisher_interest]}</div>
@@ -125,7 +127,7 @@ function Versions({ caseId, docId }: { caseId: string; docId: string }) {
             {v.versions.map((x) => (
               <div key={x.doc_id} className="stack" style={{ gap: 4 }}>
                 <span className="mono small" style={{ fontWeight: 500 }}>{x.doc_id}</span>
-                <span className="faint">{x.kind.replaceAll("_", " ")} · seen {x.observed_at.slice(0, 10)}</span>
+                <span className="faint">{x.kind.replaceAll("_", " ")} (seen {x.observed_at.slice(0, 10)})</span>
                 <div className="doc-text" dir="auto">{x.text}</div>
               </div>
             ))}
@@ -200,7 +202,9 @@ function Custody({ d }: { d: DocumentFull }) {
   );
 }
 
-export function DocumentViewer({ caseId, docId, focus }: { caseId: string; docId: string; focus?: string }) {
+export function DocumentViewer({ caseId, docId, focus, embedded = false }: {
+  caseId: string; docId: string; focus?: string; embedded?: boolean;
+}) {
   const q = useQuery({ queryKey: ["case", caseId, "document", docId], queryFn: () => api.document(caseId, docId) });
   const [compare, setCompare] = useState(false);
   return (
@@ -210,9 +214,14 @@ export function DocumentViewer({ caseId, docId, focus }: { caseId: string; docId
         return (
           <div className="stack" style={{ gap: 14 }}>
             <div className="stack" style={{ gap: 4 }}>
-              <SourceLine kind={d.kind} publisher={d.publisher} reliability={d.reliability} date={d.published_at ?? d.observed_at} />
-              {d.title && <b className="serif" style={{ fontSize: 15 }} dir="auto">{d.title}</b>}
-              <span className="mono faint">{d.doc_id}</span>
+              {!embedded && (
+                <SourceLine kind={d.kind} publisher={d.publisher} reliability={d.reliability} date={d.published_at ?? d.observed_at} />
+              )}
+              <div className="row" style={{ gap: 8 }}>
+                <span className="small" style={{ fontWeight: 600 }}>Source document</span>
+                <span className="case-id-tag">{d.doc_id}</span>
+              </div>
+              {d.title && <b className="serif" style={{ fontSize: 16 }} dir="auto">{d.title}</b>}
             </div>
 
             <div className="doc-text" dir="auto" data-testid="document-text">

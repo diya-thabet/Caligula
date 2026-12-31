@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { TriangleAlert } from "lucide-react";
+import { Route as RouteIcon, TriangleAlert } from "lucide-react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { ClaimsView } from "../api/types";
+import { LiveProgress } from "../components/LiveProgress";
 import { Markdown } from "../components/Markdown";
 import { Query } from "../components/Query";
 import { useCaseView } from "../hooks";
@@ -125,27 +127,42 @@ export function Overview() {
   const q = useCaseView(c.id, "analysis", api.analysis);
   const claims = useCaseView(c.id, "claims", api.claims);
   return (
-    <div className="stack" style={{ gap: 20 }}>
+    <div className="stack" style={{ gap: 22 }}>
       <LegalCheckpoint />
+      <LiveProgress caseId={c.id} c={c} />
+      {!c.restored && c.status === "awaiting_plan_approval" && (
+        <div className="card pending row" style={{ gap: 14 }}>
+          <RouteIcon size={17} style={{ color: "var(--accent)", flex: "none" }} />
+          <div className="stack" style={{ gap: 2, flex: 1 }}>
+            <b className="serif" style={{ fontSize: 16 }}>Investigation plan ready for approval</b>
+            <span className="small muted">
+              Review or edit the planned specialist tasks before starting evidence collection.
+            </span>
+          </div>
+          <Link className="btn primary" to="plan">Review plan</Link>
+        </div>
+      )}
       <Alerts caseId={c.id} />
       <Query q={claims}>
         {(data) => data && <StatStrip view={data} />}
       </Query>
       <Query q={q}>
         {({ sections }) => sections.length === 0 ? (
-          <div className="empty">
-            {c.status === "refused" ? `Refused by the legal policy: ${c.note}`
-              : c.status === "failed" ? `The case failed: ${c.note}` : "No assessment yet: the investigation has not started."}
-          </div>
+          ["preparing", "running", "paused", "failed", "awaiting_plan_approval"].includes(c.status) ? null : (
+            <div className="empty">
+              {c.status === "refused" ? `Refused by the legal policy: ${c.note}`
+                : "No assessment yet: the investigation has not started."}
+            </div>
+          )
         ) : (
-          <div className="stack" style={{ gap: 16 }}>
+          <article className="brief-sheet">
             {sections.map((s, i) => (
               <section key={s.title} className={`overview-section ${i === 0 ? "lead" : ""}`}>
                 <h2 className="section-title">{s.title}</h2>
                 <Markdown text={s.markdown} />
               </section>
             ))}
-          </div>
+          </article>
         )}
       </Query>
     </div>

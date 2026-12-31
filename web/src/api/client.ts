@@ -4,15 +4,22 @@ import type {
 } from "./types";
 import { currentUser } from "./user";
 
+export interface AttachmentRejection {
+  filename: string;
+  code: string;
+  detail: string;
+}
+
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public errors?: AttachmentRejection[]) {
     super(message);
   }
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (init.body) headers["Content-Type"] = "application/json";
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
+  if (init.body && !isFormData) headers["Content-Type"] = "application/json";
   if (init.method && init.method !== "GET") {
     const user = currentUser();
     // Headers are ASCII: the name travels URL-encoded (see docs/api.md).
@@ -21,15 +28,19 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api${path}`, { ...init, headers: { ...headers, ...(init.headers ?? {}) } });
   if (!res.ok) {
     let detail = res.statusText;
+    let errors: AttachmentRejection[] | undefined;
     try {
       const body = await res.json();
       if (body && body.detail !== undefined) {
         detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
       }
+      if (body && Array.isArray(body.errors)) {
+        errors = body.errors;
+      }
     } catch {
       /* not JSON */
     }
-    throw new ApiError(res.status, detail);
+    throw new ApiError(res.status, detail, errors);
   }
   const type = res.headers.get("content-type") ?? "";
   return (type.includes("application/json") ? res.json() : res.text()) as Promise<T>;
@@ -43,6 +54,19 @@ export const api = {
   cases: () => request<CaseOverview[]>("/cases"),
   approvals: () => request<QueueItem[]>("/approvals"),
   openCase: (claim: string, mode: string, poc: boolean) => post<CaseOverview>("/cases", { claim, mode, poc }),
+  openCaseWithAttachments: (claim: string, mode: string, poc: boolean, files: File[]) => {
+    const form = new FormData();
+    form.set("claim", claim);
+    form.set("mode", mode);
+    form.set("poc", String(poc));
+    for (const f of files) form.append("files", f);
+    return request<CaseOverview>("/cases/with-attachments", { method: "POST", body: form });
+  },
+  uploadDocuments: (id: string, files: File[]) => {
+    const form = new FormData();
+    for (const f of files) form.append("files", f);
+    return request<{ documents: DocumentSummary[] }>(`${c(id)}/documents/upload`, { method: "POST", body: form });
+  },
   overview: (id: string) => request<CaseOverview>(c(id)),
   analysis: (id: string) => request<AnalysisView>(`${c(id)}/analysis`),
   claims: (id: string) => request<ClaimsView>(`${c(id)}/claims`),
@@ -66,6 +90,7 @@ export const api = {
   pause: (id: string) => post<CaseOverview>(`${c(id)}/pause`),
   resume: (id: string) => post<CaseOverview>(`${c(id)}/resume`),
   stop: (id: string) => post<CaseOverview>(`${c(id)}/stop`),
+  relaunch: (id: string, note = "") => post<CaseOverview>(`${c(id)}/relaunch`, note ? { note } : {}),
   decideScope: (id: string, sid: string, approve: boolean, note: string) =>
     post<{ suspicions: Suspicion[] }>(`${c(id)}/suspicions/${encodeURIComponent(sid)}/scope`, { approve, note }),
   signOff: (id: string, note: string) => post<CaseOverview>(`${c(id)}/sign-off`, { note }),

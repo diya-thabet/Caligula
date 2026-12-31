@@ -37,10 +37,11 @@ export function SourceLine({ kind, publisher, reliability, date }: {
   kind: string; publisher: string; reliability: string; date?: string | null;
 }) {
   return (
-    <span className="row small" style={{ gap: 6 }}>
+    <span className="row small" style={{ gap: 8 }}>
       <SourceIcon kind={kind} />
-      <span style={{ fontWeight: 500 }}>{publisher}</span>
-      <span className="faint">{reliability}{date ? ` · ${date.slice(0, 10)}` : ""}</span>
+      <span style={{ fontWeight: 600 }}>{publisher}</span>
+      <span className="faint">{reliability}</span>
+      {date && <span className="faint mono">{date.slice(0, 10)}</span>}
     </span>
   );
 }

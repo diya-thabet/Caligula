@@ -41,7 +41,7 @@ function Reasoning({ s, view }: { s: SubclaimCard; view: ClaimsView }) {
 export function ClaimCard({ s, view }: { s: SubclaimCard; view: ClaimsView }) {
   const [open, setOpen] = useState(false);
   return (
-    <article className="card stack" style={{ gap: 10 }} data-testid={`claim-${s.id}`}>
+    <article className="claim-card" data-claim-status={s.status} data-testid={`claim-${s.id}`}>
       <div className="row">
         <span className="case-id-tag">{s.id}</span>
         {s.core && <span className="badge s-neutral">core</span>}
@@ -54,7 +54,7 @@ export function ClaimCard({ s, view }: { s: SubclaimCard; view: ClaimsView }) {
       <div className="claim-statement" dir="auto">{s.statement}</div>
 
       <div className="row small muted" style={{ gap: 14 }}>
-        <span style={{ color: "var(--text)" }}>{s.likelihood_term} true</span>
+        <span style={{ color: "var(--text)", fontWeight: 500 }}>{s.likelihood_term} true</span>
         <ConfidenceMeter level={s.confidence} />
       </div>
 
@@ -80,22 +80,24 @@ export function ClaimCard({ s, view }: { s: SubclaimCard; view: ClaimsView }) {
       </div>
 
       {s.expected_records.length > 0 && (
-        <div className="small stack" style={{ gap: 3 }}>
+        <div className="small stack" style={{ gap: 6 }}>
           <div className="faint">Expected records</div>
-          {s.expected_records.map((r, i) => (
-            <div key={i}>
-              {r.description}{" "}
-              <span className="faint">
-                (<span className="mono">{r.register_id}</span>; if absent it {r.absence_means === "supports" ? "supports" : "contradicts"} {s.id})
-              </span>
-            </div>
-          ))}
+          <div className="expected-list">
+            {s.expected_records.map((r, i) => (
+              <div key={i} className="expected-item">
+                <div dir="auto">{r.description}</div>
+                <div className="faint">
+                  <span className="mono">{r.register_id}</span> — if absent it {r.absence_means === "supports" ? "supports" : "contradicts"} {s.id}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       <button
         className="btn ghost small"
-        style={{ alignSelf: "flex-start", padding: "3px 6px", marginLeft: -6 }}
+        style={{ alignSelf: "flex-start", padding: "3px 6px", marginInlineStart: -6 }}
         onClick={() => setOpen(!open)}
         aria-expanded={open}
       >
@@ -160,7 +162,7 @@ export function Claims() {
                     <div key={status} className="board-col">
                       <div className="board-col-head">
                         <StatusBadge status={status} />
-                        <span className="faint">{col.length}</span>
+                        <span className="faint mono">{col.length}</span>
                       </div>
                       {col.map((s) => (
                         <div key={s.id} className="card small stack" style={{ gap: 6, padding: 10 }}>
@@ -168,8 +170,11 @@ export function Claims() {
                             <span className="mono">{s.id}</span>
                             {s.core && <span className="badge s-neutral">core</span>}
                           </div>
-                          <div dir="auto">{s.statement}</div>
-                          <div className="faint">{s.likelihood_term} · {s.confidence} confidence</div>
+                          <div className="serif" style={{ fontSize: 14.5 }} dir="auto">{s.statement}</div>
+                          <div className="row faint" style={{ gap: 8 }}>
+                            <span>{s.likelihood_term}</span>
+                            <span>{s.confidence} confidence</span>
+                          </div>
                         </div>
                       ))}
                     </div>

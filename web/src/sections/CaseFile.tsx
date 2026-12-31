@@ -13,11 +13,26 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Remove duplicate top-level POC blockquote & metadata line when rendering inside the UI shell
+ * (the downloaded .md file keeps the complete self-contained document intact). */
+function splitReport(markdown: string): { main: string; annexes: string | null } {
+  const cleaned = markdown
+    .replace(/^#\s+Case\s+[^\n]+\n+/m, "")
+    .replace(/^>\s*\*\*PROOF OF CONCEPT[^\n]*\n+/m, "");
+  const marker = "\n---\n\n# Annexes";
+  const idx = cleaned.indexOf(marker);
+  if (idx < 0) return { main: cleaned.trim(), annexes: null };
+  return {
+    main: cleaned.slice(0, idx).trim(),
+    annexes: cleaned.slice(idx + "\n---\n\n".length).trim(),
+  };
+}
+
 export function CaseFile() {
   const c = useCaseContext();
   const q = useCaseView(c.id, "report", api.report);
   return (
-    <div className="stack" style={{ gap: 16 }}>
+    <div className="stack" style={{ gap: 18 }}>
       {!c.restored && c.status === "in_review" && (
         <Checkpoint
           caseId={c.id}
@@ -39,20 +54,30 @@ export function CaseFile() {
         </div>
       )}
       <Query q={q}>
-        {(text) => (
-          <div className="stack">
-            <div className="filter-bar">
-              <span className="muted">
-                <b style={{ color: "var(--text)" }}>{c.sign_off ? "Approved" : "Draft"}</b> · Markdown, evidence ids preserved
-              </span>
-              <span className="spacer" />
-              <button className="btn" onClick={() => download(`${c.id}.md`, text)}>
-                <Download size={14} /> Download
-              </button>
+        {(text) => {
+          const { main, annexes } = splitReport(text);
+          return (
+            <div className="stack" style={{ gap: 16 }}>
+              <div className="row" style={{ justifyContent: "flex-end" }}>
+                <button className="btn" onClick={() => download(`${c.id}.md`, text)}>
+                  <Download size={14} /> Download Markdown
+                </button>
+              </div>
+              <article className="prose-folio"><Markdown text={main} /></article>
+              {annexes && (
+                <details className="disclosure">
+                  <summary>
+                    <b className="serif" style={{ fontSize: 16 }}>Technical annexes</b>
+                    <span className="faint">Sub-claim scores, ACH matrices, full evidence quotes, expected records &amp; audit trail</span>
+                  </summary>
+                  <div className="disclosure-body">
+                    <Markdown text={annexes} />
+                  </div>
+                </details>
+              )}
             </div>
-            <article className="prose-folio"><Markdown text={text} /></article>
-          </div>
-        )}
+          );
+        }}
       </Query>
     </div>
   );

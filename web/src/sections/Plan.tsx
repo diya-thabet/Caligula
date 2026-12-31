@@ -105,10 +105,19 @@ function TaskRow({ t }: { t: Task }) {
         {t.status === "done" ? <StatusBadge status={t.outcome ?? "found"} /> : <span className="badge s-unknown">open</span>}
       </div>
       <div style={{ fontWeight: 500 }} dir="auto">{t.objective}</div>
-      {(t.subclaim_ids.length > 0 || t.queries.length > 0) && (
+      {t.subclaim_ids.length > 0 && (
         <div className="faint">
-          {t.subclaim_ids.length > 0 && <>Sub-claims <span className="mono">{t.subclaim_ids.join(", ")}</span>. </>}
-          {t.queries.length > 0 && <>Queries: {t.queries.map((q) => `« ${q} »`).join(", ")}</>}
+          Sub-claims <span className="mono">{t.subclaim_ids.join(", ")}</span>
+        </div>
+      )}
+      {t.queries.length > 0 && (
+        <div className="stack" style={{ gap: 4 }}>
+          <span className="faint">Search queries</span>
+          <div className="query-list">
+            {t.queries.map((q, i) => (
+              <span key={i} className="query-chip" dir="auto"><bdi>{q}</bdi></span>
+            ))}
+          </div>
         </div>
       )}
       {t.note && <div className="small muted">Outcome: {t.note}</div>}

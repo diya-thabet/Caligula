@@ -27,7 +27,7 @@ function Matrix({ m, hyps }: { m: AchMatrix; hyps: Record<string, HypothesisCard
             <div
               key={id}
               className="card row"
-              style={{ alignItems: "flex-start", gap: 12, borderLeft: isLeader ? "3px solid var(--border-ink)" : undefined }}
+              style={{ alignItems: "flex-start", gap: 12, borderInlineStart: isLeader ? "3px solid var(--accent)" : undefined }}
               data-testid={`hypothesis-${id}`}
             >
               <span className="case-id-tag">{id}</span>
@@ -40,11 +40,11 @@ function Matrix({ m, hyps }: { m: AchMatrix; hyps: Record<string, HypothesisCard
                   ) : (
                     <span className="faint">
                       evidence against <span className="mono">{m.inconsistency[id]?.toFixed(2)}</span>
-                      {i === 0 ? " · least contradicted" : ""}
+                      {i === 0 ? " (least contradicted)" : ""}
                     </span>
                   )}
                 </div>
-                <div className="serif" style={{ fontSize: 15 }} dir="auto">{h.statement}</div>
+                <div className="serif" style={{ fontSize: 17 }} dir="auto">{h.statement}</div>
                 {h.reasons.length > 0 && <div className="faint">{h.reasons.join("; ")}</div>}
               </div>
             </div>

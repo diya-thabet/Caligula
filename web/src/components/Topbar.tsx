@@ -25,7 +25,7 @@ function applyTheme(theme: string) {
 
 export function Topbar() {
   const [user, setUser] = useUser();
-  const [editing, setEditing] = useState(!user);
+  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(user ?? "");
   const [theme, setTheme] = useState(() => {
     const t = readTheme();
@@ -38,7 +38,7 @@ export function Topbar() {
   return (
     <header className="topbar">
       <Link to="/" className="brand">
-        <span className="brand-mark" aria-hidden><Scale size={14} /></span>
+        <span className="brand-mark" aria-hidden><Scale size={13} /></span>
         Caligula
       </Link>
       <span className="topbar-sep" aria-hidden />
@@ -46,7 +46,7 @@ export function Topbar() {
       <span className="spacer" />
       {editing ? (
         <form
-          className="row"
+          className="identity-form"
           onSubmit={(e) => {
             e.preventDefault();
             if (draft.trim()) {
@@ -59,20 +59,25 @@ export function Topbar() {
           <input
             id="acting-as"
             className="input"
-            style={{ width: 200, padding: "4px 9px" }}
+            autoFocus
             value={draft}
             placeholder="Your name and role"
             onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
           />
-          <button className="btn" type="submit">Save</button>
+          <button className="btn primary" type="submit">Save</button>
+          <button className="btn ghost" type="button" onClick={() => setEditing(false)}>Cancel</button>
         </form>
       ) : (
         <button
-          className="identity-btn"
-          onClick={() => setEditing(true)}
+          className={`identity-btn ${user ? "" : "unset"}`}
+          onClick={() => {
+            setDraft(user ?? "");
+            setEditing(true);
+          }}
           title="Recorded in the ledger with every decision"
         >
-          <UserRound size={13} /> {user}
+          <UserRound size={13} /> {user ?? "Set your name"}
         </button>
       )}
       <button

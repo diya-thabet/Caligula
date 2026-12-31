@@ -48,7 +48,7 @@ function RunControls({ c }: { c: CaseOverview }) {
   );
 }
 
-/** The judgment, given the room it deserves: serif weight and archival rules, never a status hue. */
+/** The judgment, given the room it deserves: Newsreader weight and archival rules, never a status hue. */
 function Assessment({ c }: { c: CaseOverview }) {
   const a = c.assessment;
   if (!a) {
@@ -90,7 +90,33 @@ function Assessment({ c }: { c: CaseOverview }) {
   );
 }
 
-export function CaseHeader({ c }: { c: CaseOverview }) {
+export function CaseHeader({ c, compact = false, sectionLabel }: {
+  c: CaseOverview;
+  compact?: boolean;
+  sectionLabel?: string;
+}) {
+  if (compact) {
+    return (
+      <header className="case-subhead">
+        <div className="case-subhead-main">
+          {sectionLabel && <h1 className="section-heading">{sectionLabel}</h1>}
+          <span className="spacer" />
+          {c.assessment && (
+            <span className="row small" style={{ gap: 8 }}>
+              <VerdictBadge verdict={c.assessment.verdict} />
+              <span className="muted">{c.assessment.likelihood_term}</span>
+            </span>
+          )}
+          {c.sign_off && (
+            <span className="small muted">Approved by <b style={{ color: "var(--text)" }}>{c.sign_off.by}</b></span>
+          )}
+          <RunControls c={c} />
+        </div>
+        <p className="case-subhead-claim truncate" dir="auto" title={c.claim}>{c.claim}</p>
+      </header>
+    );
+  }
+
   return (
     <header className="case-header">
       <div className="case-header-top">
@@ -99,8 +125,10 @@ export function CaseHeader({ c }: { c: CaseOverview }) {
         <CaseStatusBadge status={c.status} />
         <span className="faint">
           {c.mode === "factcheck" ? "Fact-check" : "Investigation"}
-          {c.claim_type ? ` — ${c.claim_type.replaceAll("_", " ")}` : ""}
         </span>
+        {c.claim_type && (
+          <span className="badge s-neutral">{c.claim_type.replaceAll("_", " ")}</span>
+        )}
         <span className="spacer" />
         {c.sign_off ? (
           <span className="small muted">
@@ -110,16 +138,22 @@ export function CaseHeader({ c }: { c: CaseOverview }) {
         <RunControls c={c} />
       </div>
 
-      <div className="case-header-main">
-        <p className="claim" dir="auto">{c.claim}</p>
-        <Assessment c={c} />
-      </div>
+      <p className="claim" dir="auto">{c.claim}</p>
+
+      <Assessment c={c} />
 
       <div className="meta-rail">
         {c.parties.length > 0 && (
           <span className="kv">
             <span className="k">Parties</span>
-            <span>{c.parties.map((p) => `${p.name} (${p.role})`).join("; ")}</span>
+            <span className="party-list">
+              {c.parties.map((p, i) => (
+                <span key={`${p.name}-${i}`} className="party-chip">
+                  <bdi>{p.name}</bdi>
+                  <span className="role">{p.role}</span>
+                </span>
+              ))}
+            </span>
           </span>
         )}
         {c.rounds > 0 && <span className="kv"><span className="k">Rounds</span><span>{c.rounds}</span></span>}

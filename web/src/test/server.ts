@@ -22,7 +22,8 @@ export function fakeApi(onWrite: (w: Write) => { status?: number; body: any } = 
       new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     if (method !== "GET") {
       const headers = (init.headers ?? {}) as Record<string, string>;
-      const w = { method, path, body: init.body ? JSON.parse(String(init.body)) : null,
+      const body = init.body instanceof FormData ? init.body : init.body ? JSON.parse(String(init.body)) : null;
+      const w = { method, path, body,
                   user: headers["X-Caligula-User"] ? decodeURIComponent(headers["X-Caligula-User"]) : null };
       writes.push(w);
       const r = onWrite(w);

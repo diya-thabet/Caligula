@@ -24,8 +24,8 @@ export function Summary() {
         <div className="empty">No summary yet: the reviewer writes it at the end of each round.</div>
       ) : (
         <div className="stack" style={{ gap: 20 }}>
-          <section className="prose-folio stack" style={{ borderLeft: "3px solid var(--border-ink)" }} aria-label="As published">
-            <b className="serif" style={{ fontSize: 16 }}>As published, after the citation check</b>
+          <section className="prose-folio stack" style={{ borderInlineStart: "3px solid var(--accent)" }} aria-label="As published">
+            <b className="serif" style={{ fontSize: 19, fontWeight: 500 }}>As published, after the citation check</b>
             <Markdown text={s.published || "(nothing left after the check)"} />
           </section>
 

@@ -89,3 +89,64 @@ describe("the activity tracker", () => {
     expect(progress).toHaveTextContent("round 1 closed: 0 task(s) done, 1 new evidence item(s); partially supported, low confidence");
   });
 });
+
+describe("live progress and relaunch", () => {
+  it("shows factual lifecycle stages and live specialist activity while running", async () => {
+    const runningOverview = {
+      ...live["C-RAN"][""],
+      id: "C-LIVE",
+      status: "running",
+      rounds: 1,
+      counts: { documents: 2, evidence: 1, pending_proposals: 1, open_tasks: 2, tool_calls: 3, open_suspicions: 0 },
+    };
+    fakeApi(undefined, {
+      "/cases/C-LIVE": runningOverview,
+      "/cases/C-LIVE/events": [
+        { seq: 1, at: "2026-09-21T10:00:00Z", kind: "phase", data: { phase: "collect", detail: "round 1: official, web_news" } },
+        { seq: 2, at: "2026-09-21T10:00:04Z", kind: "tool", data: { step: 1, round: 1, agent: "official", tool: "web_search", args: { query: "mof.gov.eg budget" }, outcome: "5 results" } },
+      ],
+      "/cases/C-LIVE/analysis": { sections: [] },
+      "/cases/C-LIVE/claims": live["C-RAN"]["/claims"],
+      "/cases/C-LIVE/timeline": { events: [] },
+    });
+    renderAt("/cases/C-LIVE");
+    const panel = await screen.findByTestId("live-progress");
+    expect(panel).toHaveTextContent("Investigating — round 1");
+    await within(panel).findByTestId("live-phase");
+    expect(panel).toHaveTextContent("official");
+    expect(panel).toHaveTextContent("web_search");
+    expect(panel).toHaveTextContent("mof.gov.eg budget");
+    expect(panel.querySelector('[data-stage="collect"]')?.getAttribute("data-state")).toBe("active");
+  });
+
+  it("lets an investigator relaunch a failed case with a ledger note", async () => {
+    setUser("Amira (investigator)");
+    const failedOverview = {
+      ...live["C-PLAN"][""],
+      id: "C-ERR",
+      status: "failed",
+      note: "interrupted by a restart",
+      restored: true,
+    };
+    const { writes } = fakeApi(() => ({ body: { ...failedOverview, status: "running", restored: false } }), {
+      "/health": { status: "ok", can_investigate: true, cases: 1 },
+      "/cases/C-ERR": failedOverview,
+      "/cases/C-ERR/events": [
+        { seq: 1, at: "2026-09-21T10:00:00Z", kind: "error", data: { error: "interrupted by a restart" } },
+      ],
+      "/cases/C-ERR/analysis": { sections: [] },
+      "/cases/C-ERR/claims": { subclaims: [], hypotheses: [], ruled_out: [] },
+      "/cases/C-ERR/timeline": { events: [] },
+    });
+    const user = userEvent.setup();
+    renderAt("/cases/C-ERR");
+    const panel = await screen.findByTestId("live-progress");
+    expect(panel).toHaveTextContent("Investigation failed");
+    expect(panel).toHaveTextContent("interrupted by a restart");
+    await user.type(within(panel).getByLabelText("Relaunch note"), "retry now");
+    await user.click(within(panel).getByRole("button", { name: /Relaunch investigation/ }));
+    await waitFor(() => expect(writes).toEqual([
+      { method: "POST", path: "/cases/C-ERR/relaunch", body: { note: "retry now" }, user: "Amira (investigator)" },
+    ]));
+  });
+});
