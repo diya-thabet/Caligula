@@ -792,6 +792,21 @@ def build_tools(ws: Workspace, ctx: AgentContext | None = None, names: Iterable[
         ws.log(ctx.name, "complete_review", {}, summary[:300])
         return "Review closed. Reply with a one-line acknowledgement only."
 
+    @metered
+    def load_skill(name: str) -> str:
+        """Load an investigative playbook listed in <skills> for step-by-step strategy guidance.
+
+        Args:
+            name: Exact skill identifier from <skills>.
+        """
+        if ws.skills is None:
+            raise ToolRefusal("No skill library is configured for this run.")
+        body = ws.skills.load(name.strip())
+        if body is None:
+            available = [s.name for s in ws.skills.index(claim_type=ws.allegation.claim_type)]
+            raise ToolRefusal(f"Unknown skill {name!r}. Available: {available}")
+        return body
+
     # --- single-agent wrap-up ------------------------------------------------
 
     def finish(summary: str) -> str:
@@ -819,11 +834,16 @@ def build_tools(ws: Workspace, ctx: AgentContext | None = None, names: Iterable[
         search_evidence, search_web, read_document, compare_versions, find_archived_captures, ingest_archived_capture,
         ingest_url, search_funder_records, fetch_telegram_channel, record_evidence, record_amount, record_absence,
         compare_names, assess, list_tasks, complete_task, post_lead, report, list_proposals, review_proposal, register_party,
-        raise_suspicion, request_collection, complete_review, finish,
+        raise_suspicion, request_collection, complete_review, load_skill, finish,
     ]}
     if names is None:
         names = SINGLE_AGENT_TOOLS
     return [everything[n] for n in names]
+
+
+def skill_tools(ws: Workspace) -> list[str]:
+    """The `load_skill` tool, when a declarative skill library is attached to the workspace."""
+    return ["load_skill"] if ws.skills is not None else []
 
 
 def web_search_tools(ws: Workspace, wanted: bool) -> list[str]:

@@ -28,6 +28,20 @@ def case_brief(ws: Workspace, budget: int) -> str:
     )
 
 
+def skills_index(ws: Workspace, specialist: str | None = None) -> str:
+    """Compact progressive-disclosure index of available playbooks for the agent's brief."""
+    if ws.skills is None:
+        return ""
+    items = ws.skills.index(specialist=specialist, claim_type=ws.allegation.claim_type)
+    if not items:
+        return ""
+    lines = "\n".join(f"- {s.name}: {s.summary}" for s in items)
+    return (
+        f"\n\n<skills>\n{lines}\n</skills>\n"
+        "Call load_skill(name) when one of these playbooks fits your task."
+    )
+
+
 def unknown_citations(text: str | None, ws: Workspace) -> list[str]:
     """Cited ids that are neither stored documents nor evidence ids of the case."""
     cited = {ref.strip() for group in re.findall(r"\[([^\[\]]+)\]", text or "") for ref in group.split(",")}

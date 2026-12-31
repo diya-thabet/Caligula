@@ -22,6 +22,7 @@ from caligula.application.investigation.control import RunControl
 from caligula.application.investigation.plan import EntityHint, Outcome, Task, TaskStatus
 from caligula.application.investigation.suspicions import Suspicion, SuspicionStatus, resolve
 from caligula.application.ports.llm import UsageRecord
+from caligula.application.ports.skills import SkillLibrary
 from caligula.application.ports.sources import (
     ArchiveSource,
     FunderRecords,
@@ -170,6 +171,8 @@ class Workspace:
     scope_policy: Callable[[str], IntakeDecision] | None = None
     # Pause, resume and stop, from outside the run (see control.py).
     control: RunControl = field(default_factory=RunControl)
+    # Optional declarative investigative playbooks, loaded on demand via `load_skill`.
+    skills: SkillLibrary | None = None
     # Called with (kind, data) as the investigation moves: each tool call ("tool") and phase
     # changes the team reports. For live views; nothing the engine decides depends on them.
     listeners: list[Callable[[str, dict], None]] = field(default_factory=list)

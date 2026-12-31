@@ -30,6 +30,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "caligula.adapters.persistence" = ["schema.sql"]
+"caligula.adapters.skills" = ["playbooks/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
