@@ -10,7 +10,7 @@ from typing import Any
 
 from bench.cases.smoke_variants import BenchCase
 from bench.frozen_sources import FrozenArchiveSource, FrozenWebFetcher, FrozenWebSearch
-from caligula.adapters.media.text_extraction import extract_text
+from caligula.adapters.media.text_extraction import PopplerTesseractExtractor, extract_text
 from caligula.adapters.persistence.blob_fs import FileBlobStorage
 from caligula.adapters.persistence.memory import MemoryDocumentRepository
 from caligula.application.evidence_store import EvidenceStore
@@ -98,6 +98,7 @@ def _build_connectors(docs: list[Document], payloads: dict[str, tuple[bytes, str
         search=FrozenWebSearch(docs),
         live=FrozenWebFetcher(payloads),
         wayback=FrozenArchiveSource(captures),
+        extractor=PopplerTesseractExtractor(),
     )
 
 

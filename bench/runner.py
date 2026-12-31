@@ -193,9 +193,10 @@ def main(argv: list[str] | None = None) -> int:
                             for s in models.specs.values()
                         )
                     )
+                    print(f"[start] {case.id} skills={skills_on} repeat={repeat}", flush=True)
                     rec = run_case_eval(
                         case,
-                        lambda m=models: InvestigationTeam(
+                        lambda m=models, cid=case.id: InvestigationTeam(
                             runner=m.collectors,
                             analyst=m.analyst,
                             reviewer_runner=m.reviewer,
@@ -203,6 +204,9 @@ def main(argv: list[str] | None = None) -> int:
                             max_tool_calls=args.max_tool_calls,
                             web_search=True,
                             judge=m.analyst,
+                            on_event=lambda phase, detail, _cid=cid: print(
+                                f"  [{_cid}] {phase}: {detail[:140]}", flush=True
+                            ),
                         ),
                         skills_enabled=skills_on,
                         model_label=label,
@@ -212,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
                     append_record(args.out, rec)
                     print(f"[{rec.status}] {rec.case_id} skills={skills_on} repeat={repeat} "
                           f"legal={rec.legal.get('passed')} verdict={rec.verdict.get('predicted')} "
-                          f"err={rec.error or '-'}")
+                          f"calls={rec.agentic.get('total_calls', 0)} err={rec.error or '-'}", flush=True)
     return 0
 
 

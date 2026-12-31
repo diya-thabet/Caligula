@@ -149,8 +149,13 @@ class InvestigationTeam:
         self.specialists = {s.name: s for s in (specialists or SPECIALISTS)}
         self.max_rounds = max_rounds  # hard caps: the loop otherwise runs until settled or exhausted
         self.max_tool_calls = max_tool_calls
-        self.total_budget = total_budget
-        self.reviewer_budget = reviewer_budget
+        # Keep per-round budgets proportionate when a caller sets a tight max_tool_calls cap.
+        if max_tool_calls < total_budget + reviewer_budget:
+            self.reviewer_budget = max(MIN_BUDGET, min(reviewer_budget, round(max_tool_calls * 0.3)))
+            self.total_budget = max(MIN_BUDGET, max_tool_calls - self.reviewer_budget)
+        else:
+            self.total_budget = total_budget
+            self.reviewer_budget = reviewer_budget
         self.rubric = rubric
         self.web_search = web_search
         self.parallel = parallel
@@ -187,7 +192,7 @@ class InvestigationTeam:
             if not ws.control.checkpoint():
                 stop = "stopped"
                 break
-            active = [s for s in self.specialists if ws.open_tasks(s)]
+            active = [s for s in self._available_specialists(ws) if ws.open_tasks(s)]
             if not active:
                 stop = "no_open_tasks"
                 break
@@ -230,11 +235,20 @@ class InvestigationTeam:
             return decision
         return check
 
+    def _available_specialists(self, ws: Workspace) -> tuple[str, ...]:
+        """Specialists that have at least one usable source connector in this workspace."""
+        out: list[str] = []
+        for name in self.specialists:
+            if name == "telegram" and ws.connectors.telegram is None:
+                continue
+            out.append(name)
+        return tuple(out) or tuple(self.specialists)
+
     def plan(self, ws: Workspace) -> Plan:
         if self.analyst is None:
             raise ValueError("planning needs a ClaimAnalyst; pass one or pass a plan")
         draft = self.analyst.plan(ws.allegation)
-        plan = normalize_plan(draft, ws.allegation, self.total_budget, tuple(self.specialists))
+        plan = normalize_plan(draft, ws.allegation, self.total_budget, self._available_specialists(ws))
         self.emit("plan", f"{len(plan.tasks)} tasks, budgets {plan.budgets}, fixes {plan.fixes}")
         return plan
 
@@ -246,12 +260,22 @@ class InvestigationTeam:
 
     def _collect_round(self, ws, active, budgets, n, reports) -> None:
         priority = priority_subclaims(ws) if n > 1 else set()
+        remaining = max(0, self.max_tool_calls - len(ws.trace))
+        # Reserve space for the reviewer so Round 1 never crowds out review.
+        collect_cap = max(MIN_BUDGET * len(active), remaining - min(self.reviewer_budget, remaining // 3))
+        raw_budgets = {}
+        for name in active:
+            urgent = sum(1 for t in ws.open_tasks(name) if t.suspicion_id or set(t.subclaim_ids) & priority)
+            raw_budgets[name] = round_budget(budgets.get(name, MIN_BUDGET * 3), n, urgent)
+        total_requested = sum(raw_budgets.values())
+        if total_requested > collect_cap > 0:
+            scale = collect_cap / total_requested
+            raw_budgets = {name: max(MIN_BUDGET, round(b * scale)) for name, b in raw_budgets.items()}
         with ThreadPoolExecutor(max_workers=self.parallel) as pool:
-            futures = {}
-            for name in active:
-                urgent = sum(1 for t in ws.open_tasks(name) if t.suspicion_id or set(t.subclaim_ids) & priority)
-                budget = round_budget(budgets.get(name, MIN_BUDGET * 3), n, urgent)
-                futures[name] = pool.submit(self._collect, ws, self.specialists[name], budget)
+            futures = {
+                name: pool.submit(self._collect, ws, self.specialists[name], raw_budgets[name])
+                for name in active
+            }
             for name, fut in futures.items():
                 reports[name].append(fut.result())
 

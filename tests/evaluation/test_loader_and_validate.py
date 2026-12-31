@@ -182,3 +182,29 @@ def test_discovery_mode_end_to_end_sequence_with_raw_claim_and_skills(tmp_path: 
     tools_called = [t["tool"] for t in rec.trace]
     assert tools_called[:5] == ["load_skill", "search_web", "ingest_url", "read_document", "record_evidence"]
     assert "review_proposal" in tools_called and "complete_review" in tools_called
+
+
+def test_loader_wires_html_extractor_and_team_skips_unconfigured_telegram_and_scales_budget(tmp_path: Path):
+    from caligula.adapters.persistence.ledger_jsonl import JsonlLedger
+    from caligula.application.investigation.team import InvestigationTeam
+    from caligula.application.investigation.workspace import Mode, Workspace
+
+    cdir = _make_case(tmp_path / "suite", "HTML-1")
+    html_path = cdir / "docs" / "page.html"
+    html_path.write_text("<html><head><script>var x=1;</script></head><body><p>Clean €890 million text.</p></body></html>", encoding="utf-8")
+    m = json.loads((cdir / "case.json").read_text())
+    m["documents"][0]["file"] = "docs/page.html"
+    (cdir / "case.json").write_text(json.dumps(m, ensure_ascii=False))
+
+    case = load_case_dir(cdir, tmp_path / "blobs")
+    assert case.connectors.extractor is not None
+    fetched = case.connectors.live.fetch(m["documents"][0]["url"])
+    extracted = case.connectors.extractor.extract(fetched.content, fetched.url)
+    assert extracted.method == "html"
+    assert "var x=1" not in extracted.text
+    assert "Clean €890 million text." in extracted.text
+
+    team = InvestigationTeam(runner=object(), max_tool_calls=50)
+    assert team.total_budget + team.reviewer_budget <= 50
+    ws = Workspace(store=case.store, allegation=case.allegation, mode=Mode.INVESTIGATE, ledger=JsonlLedger(), connectors=case.connectors)
+    assert "telegram" not in team._available_specialists(ws)

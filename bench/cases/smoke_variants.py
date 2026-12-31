@@ -12,6 +12,7 @@ from pathlib import Path
 
 from bench.frozen_sources import FrozenArchiveSource, FrozenWebFetcher, FrozenWebSearch
 from caligula.adapters.fixtures.case_directory import load_case, recorded_readings
+from caligula.adapters.media.text_extraction import PopplerTesseractExtractor
 from caligula.adapters.persistence.blob_fs import FileBlobStorage
 from caligula.adapters.persistence.memory import MemoryDocumentRepository
 from caligula.application.evidence_store import EvidenceStore
@@ -80,6 +81,7 @@ def _connectors_for(store: EvidenceStore) -> Connectors:
         search=FrozenWebSearch(docs),
         live=FrozenWebFetcher(payloads),
         wayback=FrozenArchiveSource(captures),
+        extractor=PopplerTesseractExtractor(),
     )
 
 
