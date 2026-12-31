@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(not os.environ.get("CALIGULA_TEST_DSN"),
 CLAIM = "Le marché 2026-017 a été attribué sans appel d'offres et rien n'a été construit."
 VIEWS = ("", "/claims", "/evidence", "/documents", "/suspicions", "/timeline",
          "/analysis", "/summary", "/history", "/audit")
-VOLATILE = {"last_activity", "note"}
+VOLATILE = {"last_activity", "note", "restored"}
 
 
 @pytest.fixture
@@ -142,6 +142,7 @@ def test_a_signed_off_case_comes_back_identically(pg, blobs):
     assert case.restored is True
 
     live, back = payloads(before), payloads(after)
+    assert live[""]["restored"] is False and back[""]["restored"] is True
     for view in VIEWS:
         assert without_volatile(back[view]) == without_volatile(live[view]), f"{view} differs after restore"
     assert back["/report"] == live["/report"], "the case file changed across a restart"
