@@ -35,3 +35,10 @@ def test_decree_numbers():
 
 def test_year_before_amount_is_not_merged_into_it():
     assert extract_amounts("en 2025 120 000 TND") == [120_000]
+
+
+def test_english_comma_thousands_and_malformed_ocr_separators():
+    assert extract_amounts("World Bank estimate: 1,500,000.50 TND and 1 500 000.50 DT") == [1_500_000.5, 1_500_000.5]
+    # Malformed OCR punctuation must not crash extraction.
+    assert extract_amounts("montant flou 1,000,5 TND") == []
+    assert isinstance(extract_amounts("montant 1 200.000,50 TND"), list)

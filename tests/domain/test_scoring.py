@@ -180,3 +180,14 @@ def test_each_key_judgment_has_its_own_likelihood_and_confidence(store):
     v = build_verdict(store.corpus(), a, [edge("mirror", "C1", "award happened")], [])
     _, _, level, reasons = subclaim_judgment(v.by_subclaim[0], v, a)
     assert level == "moderate" and "one origin decides it: without mirror, C1 supported -> unverified" in reasons
+
+
+def test_zero_amount_reference_does_not_crash_financial_check(store):
+    add_doc(store, "z1", "montant alloué de 0 TND", kind=SourceKind.ARCHIVE)
+    add_doc(store, "z2", "comparable 10 000 TND", kind=SourceKind.FOREIGN_MIRROR)
+    figures = [
+        FinancialFigure(doc_id="z1", role=AmountRole.ALLOCATED, amount_tnd=0, quote="0 TND"),
+        FinancialFigure(doc_id="z2", role=AmountRole.BENCHMARK, amount_tnd=10_000, quote="10 000 TND"),
+    ]
+    v = build_verdict(store.corpus(), allegation(core=["C3"], financial_subclaim="C3"), [], figures)
+    assert v.financial is None

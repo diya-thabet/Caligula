@@ -80,7 +80,7 @@ def screen_award(a: Award, t: Thresholds) -> list[Flag]:
     if a.estimated_value_tnd and a.amount_tnd > a.estimated_value_tnd * (1 + t.over_estimate_ratio):
         pct = a.amount_tnd / a.estimated_value_tnd - 1
         flags.append(_flag("price_above_estimate", f"{pct:.0%} above the estimate"))
-    if a.amendments_tnd and sum(a.amendments_tnd) > a.amount_tnd * t.amendment_ratio:
+    if a.amendments_tnd and a.amount_tnd > 0 and sum(a.amendments_tnd) > a.amount_tnd * t.amendment_ratio:
         pct = sum(a.amendments_tnd) / a.amount_tnd
         flags.append(_flag("inflating_amendments", f"amendments add {pct:.0%} to the award"))
     return flags
@@ -114,6 +114,8 @@ def _dominance(awards: list[Award], t: Thresholds) -> dict[str, Flag]:
     out = {}
     for buyer_awards in by_buyer.values():
         total = sum(a.amount_tnd for a in buyer_awards)
+        if total <= 0:
+            continue
         by_supplier: dict[str, list[Award]] = defaultdict(list)
         for a in buyer_awards:
             by_supplier[a.supplier].append(a)

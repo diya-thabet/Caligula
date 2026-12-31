@@ -192,6 +192,8 @@ def detect_financial_anomaly(
     if not reference or not spend:
         return None
     ref = max(reference, key=lambda f: f.amount_tnd)
+    if ref.amount_tnd <= 0:
+        return None
     if spend[0].role == AmountRole.PROVEN_SPEND:
         proven = sum(f.amount_tnd for f in spend)
     else:

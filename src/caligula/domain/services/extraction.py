@@ -11,7 +11,12 @@ from datetime import date
 
 from caligula.domain.services.text import normalize_text
 
-_NUM = r"\d{1,3}(?:[ .,]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?"
+_NUM = (
+    r"\d{1,3}(?: \d{3})+(?:[.,]\d+)?"
+    r"|\d{1,3}(?:\.\d{3})+(?:,\d+)?"
+    r"|\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+    r"|\d+(?:[.,]\d+)?"
+)
 _AMOUNT = re.compile(
     rf"(?<![\d.,])(?P<num>{_NUM})\s*(?:(?P<scale>millions?|milliards?|mille)\s+(?:de\s+)?)?"
     r"(?P<unit>tnd|dt|dinars?|د\.ت|دينار|mdt|md)\b",
@@ -32,11 +37,11 @@ _DECREE = re.compile(r"(?:décret|decret|arrêté|arrete)(?:[- ]loi)?\s+n°?\s*(
 
 def _parse_number(raw: str) -> float:
     raw = raw.replace(" ", "")
-    # "120.000.000" / "120,000,000" are thousands separators; "1,5" is a decimal.
-    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", raw):
-        return float(re.sub(r"[.,]", "", raw))
-    if re.fullmatch(r"\d{1,3}(\.\d{3})+,\d+", raw):
+    # "120.000.000,50" -> dot thousands, comma decimal; "1,500,000.50" -> comma thousands, dot decimal.
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?", raw):
         return float(raw.replace(".", "").replace(",", "."))
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", raw):
+        return float(raw.replace(",", ""))
     return float(raw.replace(",", "."))
 
 

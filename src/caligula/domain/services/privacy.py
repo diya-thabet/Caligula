@@ -17,13 +17,28 @@ from caligula.domain.model.documents import SourceKind
 # Sources whose text is minimised before any agent reads it.
 MINIMISED_KINDS = {SourceKind.SOCIAL, SourceKind.CONTRIBUTOR, SourceKind.NEWS}
 
+_CURRENCY_OR_UNIT = (
+    r"(?i:tnd|dt|dinars?|mdt|md|eur|usd|€|\$|mw|kwh|km|m2|m3|ha|tonnes?|kg|%|د\.ت|دينار)"
+)
+_TN_LOCAL = r"[2-9]\d(?:[ \t.-]?\d{3}[ \t.-]?\d{3}|(?:[ \t.-]\d{2}){3})"
+
 _PATTERNS = [
     ("EMAIL", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
-    ("IBAN", re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[\dA-Z]{4}){4,7}\b")),
+    (
+        "IBAN",
+        re.compile(r"(?i)\b[A-Z]{2}\d{2}(?=(?:[ \t-]?[\dA-Z]){11,30}\b)(?:[ \t-]?[\dA-Z]{4}){2,7}(?:[ \t-]?[\dA-Z]{1,3})?\b"),
+    ),
     ("RIB", re.compile(r"\b\d{2}\s?\d{3}\s?\d{13}\s?\d{2}\b")),
     ("ID", re.compile(r"(?i)\b(?:c\.?i\.?n\.?|carte d'identit[ée](?: nationale)?|passeport|passport)\s*(?:n[°o]\.?|no\.?|number|:)?\s*[A-Z]?\d{6,9}\b")),
     # Tunisian numbers (+216 / 00216 / 8 digits in 2-3-3 or 2-2-2-2 groups) and other international numbers.
-    ("PHONE", re.compile(r"(?:(?:\+|00)216[\s.-]?)?\b[2-9]\d[\s.-]?\d{3}[\s.-]?\d{3}\b|(?:\+|00)\d{1,3}(?:[\s.-]?\d{2,4}){3,5}\b")),
+    (
+        "PHONE",
+        re.compile(
+            rf"(?:(?:\+|00)216[ \t.-]?{_TN_LOCAL}\b)"
+            rf"|(?<![\d.,])\b{_TN_LOCAL}\b(?!\d|[.,]\d|[ \t]*{_CURRENCY_OR_UNIT}\b)"
+            r"|(?:\+|00)\d{1,3}(?:[ \t.-]?\d{2,4}){3,5}\b"
+        ),
+    ),
 ]
 
 
