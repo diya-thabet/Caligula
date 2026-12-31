@@ -34,11 +34,12 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-src = ["src", "tests"]
+src = ["src", "tests", "bench"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
@@ -49,4 +50,4 @@ ignore = ["E501"]
 "tests/**" = ["E731"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["caligula"]
+known-first-party = ["caligula", "bench"]
