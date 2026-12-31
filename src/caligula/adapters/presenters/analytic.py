@@ -188,7 +188,8 @@ def key_assumptions(ws: Workspace, v: Verdict) -> list[str]:
         out.append(f"- The {v.financial.reference_role} amount and the benchmark describe comparable works; a gap "
                    f"above {p.anomaly_ratio:.0%} backed by {p.anomaly_min_clusters} independent origins is an "
                    "anomaly.")
-    out += [f"- The standard innocent explanations for *{ws.allegation.claim_type}* are the ones worth testing; "
+    claim_label = ws.allegation.claim_type.replace("_", " ")
+    out += [f"- The standard innocent explanations for *{claim_label}* are the ones worth testing; "
             "others may exist.",
             "- All weights and thresholds are uncalibrated priors until a labelled set of cases exists.", ""]
     return out

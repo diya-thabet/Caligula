@@ -13,6 +13,13 @@ search:
   formats:
     - html
     - json
+engines:
+  - name: duckduckgo
+    disabled: true
+  - name: brave
+    disabled: true
+  - name: wikidata
+    disabled: true
 botdetection:
   ip_lists:
     block_ip: []

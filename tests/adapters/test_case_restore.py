@@ -315,3 +315,66 @@ def test_a_replayed_case_keeps_its_recorded_chain_after_a_restart(pg, blobs):
     third.hydrate(make_repository(pg).list(), make_store(pg, blobs))
     third.add_reviewed(case_workspace(FIXTURE, make_store(pg, blobs)), ws.allegation.text, by="replay")
     assert len(third.get(imported.id).ledger.entries) == recorded
+
+
+def test_restored_pending_plan_has_no_fake_verdict_and_stays_approvable(pg, blobs):
+    """A case paused at awaiting_plan_approval survives a restart without a fabricated final
+    verdict and stays approvable when an engine is configured."""
+    store = make_store(pg, blobs)
+    service, _ = scripted_cases(store, {}, repository=make_repository(pg))
+    service.new_ledger = new_ledger(pg)
+    service.open(CLAIM, by="Amira (investigator)", case_id="C-WAIT")
+    assert service.get("C-WAIT").status.value == "awaiting_plan_approval"
+
+    # Restart with an engine attached: pending plan must remain editable & approvable,
+    # with NO fake verdict and NO empty analysis report.
+    scripts = {}
+    after, _ = scripted_cases(make_store(pg, blobs), scripts, repository=make_repository(pg))
+    after.new_ledger = new_ledger(pg)
+    after.cases.clear()
+    after.hydrate(make_repository(pg).list(), make_store(pg, blobs))
+
+    client = TestClient(create_app(after))
+    header = client.get("/api/cases/C-WAIT").json()
+    assert header["status"] == "awaiting_plan_approval"
+    assert header["restored"] is False
+    assert header["assessment"] is None
+    assert client.get("/api/cases/C-WAIT/analysis").json()["sections"] == []
+    assert client.get("/api/cases/C-WAIT/plan").json()["editable"] is True
+
+    scripts[("reviewer", 1)] = [("complete_review", {"summary": "Initial check complete."})]
+    approved = client.post("/api/cases/C-WAIT/plan/approve", headers={"X-Caligula-User": "Amira"})
+    assert approved.status_code == 202
+    assert client.get("/api/cases/C-WAIT").json()["status"] == "in_review"
+
+
+def test_interrupted_failed_case_can_be_relaunched_after_restart(pg, blobs):
+    """A case interrupted by a restart (status=failed) can be relaunched cleanly without duplicating tasks."""
+    store = make_store(pg, blobs)
+    service, _ = scripted_cases(store, {}, repository=make_repository(pg))
+    service.new_ledger = new_ledger(pg)
+    service.open(CLAIM, by="Amira (investigator)", case_id="C-CRASH")
+    pg.execute("UPDATE cases SET status = 'running', note = '' WHERE id = 'C-CRASH'")
+
+    scripts = {}
+    after, _ = scripted_cases(make_store(pg, blobs), scripts, repository=make_repository(pg))
+    after.new_ledger = new_ledger(pg)
+    after.cases.clear()
+    after.hydrate(make_repository(pg).list(), make_store(pg, blobs))
+    assert after.get("C-CRASH").status.value == "failed"
+
+    scripts[("official", 1)] = [("record_evidence", {"doc_id": "jort_award_v1", "subclaim_id": "C3",
+                                                     "relation": "supports", "quote": "extension de 450 MW",
+                                                     "rationale": "award notice"}),
+                                ("report", {"summary": "done"})]
+    scripts[("reviewer", 1)] = _accept_all_then_summarise(after, "C-CRASH",
+                                                          "The award concerned a 450 MW extension [E1].")
+    client = TestClient(create_app(after))
+    r = client.post("/api/cases/C-CRASH/relaunch", headers={"X-Caligula-User": "Amira"},
+                    json={"note": "retry after restart"})
+    assert r.status_code == 202
+    final = client.get("/api/cases/C-CRASH").json()
+    assert final["status"] == "in_review"
+    assert final["counts"]["evidence"] == 1
+    actions = [e["action"] for e in client.get("/api/cases/C-CRASH/audit").json()["entries"]]
+    assert "case_relaunched" in actions

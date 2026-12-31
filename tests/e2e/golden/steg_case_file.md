@@ -102,7 +102,7 @@ Each explanation is rated by code against its own predictions; the matrices are 
 - A party's statement in its own favour weighs 50% of its usual weight.
 - E23: Journal Officiel (JORT): decrees, orders and official notices is complete enough (prior 0.85) that a record missing from it is evidence; no capture of the empty result was stored, so it counts half.
 - The allocated amount and the benchmark describe comparable works; a gap above 20% backed by 2 independent origins is an anomaly.
-- The standard innocent explanations for *corruption_procurement* are the ones worth testing; others may exist.
+- The standard innocent explanations for *corruption procurement* are the ones worth testing; others may exist.
 - All weights and thresholds are uncalibrated priors until a labelled set of cases exists.
 
 ## What the conclusion depends on

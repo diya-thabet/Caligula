@@ -68,6 +68,18 @@ class SignOff:
     note: str
 
 
+@dataclass(frozen=True)
+class AttachedDocument:
+    """Validated, sanitized, and extracted file ready to enter a case's isolated evidence store."""
+
+    filename: str
+    doc_id: str
+    raw_bytes: bytes
+    text: str
+    extraction: str
+    pii_masked: dict[str, int] = field(default_factory=dict)
+
+
 @dataclass
 class Case:
     id: str
@@ -148,13 +160,17 @@ class CaseService:
     # --- lifecycle ----------------------------------------------------------------
 
     def open(self, claim: str, by: str, mode: Mode = Mode.INVESTIGATE, poc: bool = True,
-             case_id: str | None = None, legal_approved_by: str | None = None) -> Case:
+             case_id: str | None = None, legal_approved_by: str | None = None,
+             attachments: list[AttachedDocument] | None = None) -> Case:
         engine = self._engine()
         if not claim.strip():
             raise CaseError("describe the claim to investigate")
         case = self._new_case(case_id, claim, by, mode, poc)
+        if attachments:
+            self._store_attachments(case, engine.store.for_case(case.id), attachments, by)
 
         def work() -> None:
+            case.events.append("phase", {"phase": "intake", "detail": "screening claim against legal and editorial policy"})
             admission = admit(engine.analyst, case.ledger, case.id, claim, legal_approved_by, poc)
             case.intake, case.decision = admission.intake, admission.decision
             if admission.decision.decision == Decision.REFUSE:
@@ -166,6 +182,67 @@ class CaseService:
 
         self._run(case, work)
         return case
+
+    def attach_documents(self, case_id: str, attachments: list[AttachedDocument], by: str) -> list[str]:
+        """Attach validated documents to an active (non-restored, non-finalized) case."""
+        engine = self._engine()
+        with self.lock:
+            case = self._expect_work(
+                case_id,
+                CaseStatus.AWAITING_LEGAL_REVIEW,
+                CaseStatus.PREPARING,
+                CaseStatus.AWAITING_PLAN_APPROVAL,
+                CaseStatus.RUNNING,
+                CaseStatus.PAUSED,
+                CaseStatus.IN_REVIEW,
+            )
+            store = case.workspace.store if case.workspace is not None else engine.store.for_case(case.id)
+            doc_ids = self._store_attachments(case, store, attachments, by)
+            self._persist(case)
+            return doc_ids
+
+    def _store_attachments(
+        self,
+        case: Case,
+        store: EvidenceStore,
+        attachments: list[AttachedDocument],
+        by: str,
+    ) -> list[str]:
+        from caligula.domain.model.documents import SourceKind
+
+        stored_ids: list[str] = []
+        now = self.clock()
+        for item in attachments:
+            doc_id = item.doc_id
+            if store.get(doc_id) is not None:
+                suffix = 2
+                while store.get(f"{doc_id}_{suffix}") is not None:
+                    suffix += 1
+                doc_id = f"{doc_id}_{suffix}"
+            doc = store.add(
+                doc_id=doc_id,
+                raw=item.raw_bytes,
+                text=item.text,
+                extraction=item.extraction,
+                canonical_url=f"upload://{doc_id}/{item.filename}",
+                url=f"upload://{doc_id}/{item.filename}",
+                source_kind=SourceKind.CONTRIBUTOR,
+                publisher=f"Attached by {by}",
+                title=item.filename,
+                observed_at=now,
+            )
+            case.ledger.append(
+                "capture",
+                by,
+                doc_id=doc.id,
+                filename=item.filename,
+                extraction=item.extraction,
+                raw_sha256=doc.raw_sha256,
+                text_sha256=doc.text_sha256,
+                pii_masked=item.pii_masked,
+            )
+            stored_ids.append(doc.id)
+        return stored_ids
 
     def approve_legal(self, case_id: str, by: str, note: str = "") -> Case:
         self._engine()
@@ -255,6 +332,62 @@ class CaseService:
             self._status(case, CaseStatus.APPROVED, f"approved by {by}")
         return case
 
+    def relaunch(self, case_id: str, by: str, note: str = "") -> Case:
+        """Relaunch a failed case (including one interrupted by a restart), resuming from the last
+        completed checkpoint when a plan already exists, or re-running intake/preparation otherwise."""
+        engine = self._engine()
+        with self.lock:
+            case = self._expect(case_id, CaseStatus.FAILED)
+            has_plan = case.plan is not None and case.workspace is not None
+            case.restored = False
+            case.ledger.append("case_relaunched", by, case_id=case.id, note=note,
+                               stage="run" if has_plan else "prepare")
+            if has_plan:
+                from caligula.application.investigation.control import RunControl
+
+                case.workspace.control = RunControl()
+                case.workspace.connectors = engine.connectors
+                if case.events.append not in case.workspace.listeners:
+                    case.workspace.listeners.append(case.events.append)
+                case.team = engine.new_team(
+                    lambda phase, detail: case.events.append("phase", {"phase": phase, "detail": detail})
+                )
+                prior_rounds = list(case.result.rounds) if case.result else []
+                start_round = max(1, len(prior_rounds) + 1)
+                self._status(case, CaseStatus.RUNNING, f"relaunched by {by}")
+
+                def resume_work() -> None:
+                    result = case.team.run(
+                        case.workspace,
+                        plan=case.plan,
+                        start_round=start_round,
+                        prior_rounds=prior_rounds,
+                        on_round_complete=lambda _ws, _summary: self._persist(case),
+                    )
+                    case.result, case.verdict, case.review = result, result.verdict, result.review
+                    self._status(case, CaseStatus.IN_REVIEW, result.stop_reason)
+
+                self._run(case, resume_work)
+            else:
+                self._status(case, CaseStatus.PREPARING, f"relaunched by {by}")
+
+                def prepare_work() -> None:
+                    if case.decision is not None and case.decision.decision != Decision.REFUSE:
+                        self._prepare(case, f"relaunched by {by}")
+                    else:
+                        case.events.append("phase", {"phase": "intake", "detail": "screening claim against legal and editorial policy"})
+                        admission = admit(engine.analyst, case.ledger, case.id, case.claim, None, case.poc)
+                        case.intake, case.decision = admission.intake, admission.decision
+                        if admission.decision.decision == Decision.REFUSE:
+                            self._status(case, CaseStatus.REFUSED, "; ".join(admission.decision.reasons))
+                        elif not admission.proceed:
+                            self._status(case, CaseStatus.AWAITING_LEGAL_REVIEW, admission.note or "")
+                        else:
+                            self._prepare(case, admission.note or "")
+
+                self._run(case, prepare_work)
+        return case
+
     def add_reviewed(self, ws: Workspace, claim: str, by: str, review: str | None = None) -> Case:
         """A case investigated elsewhere (an offline replay), added for review as it stands."""
         existing = self.cases.get(ws.allegation.id)
@@ -320,12 +453,19 @@ class CaseService:
 
         attribution = AttributionReport.model_validate(s.attribution) if s.attribution else None
         if case.allegation is not None:
-            ws = Workspace(store=store, allegation=case.allegation, mode=case.mode,
+            ws = Workspace(store=store.for_case(case.id) if hasattr(store, "for_case") else store,
+                           allegation=case.allegation, mode=case.mode,
                            ledger=case.ledger, poc=case.poc)
             workspace_from_dict(ws, s.workspace or {})
             ws.attribution = attribution
             case.workspace = ws
-            case.verdict = ws.verdict()
+            # Only compute a verdict when the investigation has actually started or produced one;
+            # a case paused at awaiting_plan_approval has 0 rounds and must not look "final: Unverified".
+            ran = case.status in (CaseStatus.IN_REVIEW, CaseStatus.APPROVED) or s.verdict is not None or bool(
+                ws.trace or ws.counted()
+            )
+            if ran:
+                case.verdict = ws.verdict()
         case.draft = PlanDraft.model_validate(s.plan) if s.plan and "budget_weights" in s.plan else None
         if s.plan and "budgets" in s.plan:
             case.plan = _plan_from_dict(s.plan)
@@ -343,6 +483,16 @@ class CaseService:
             case.ledger.append("failure", "caligula", error="interrupted by a restart")
             self._status(case, CaseStatus.FAILED, "interrupted by a restart")
             case.restored = True
+        elif self.engine is not None and case.status == CaseStatus.AWAITING_PLAN_APPROVAL:
+            # A case paused at plan approval before any run started stays actionable when an
+            # engine is attached, so a server restart never strands a pending plan.
+            case.restored = False
+            if case.workspace is not None:
+                case.workspace.connectors = self.engine.connectors
+                case.workspace.listeners.append(case.events.append)
+            case.team = self.engine.new_team(
+                lambda phase, detail: case.events.append("phase", {"phase": phase, "detail": detail})
+            )
 
         return case
 
@@ -413,14 +563,20 @@ class CaseService:
     def _prepare(self, case: Case, note: str) -> None:
         engine = self._engine()
         self._status(case, CaseStatus.PREPARING, note or "decomposing the claim")
+        case.events.append("phase", {"phase": "decompose", "detail": "breaking claim into atomic sub-claims and hypotheses"})
         case.allegation, case.added_by_code = decompose_case(engine.analyst, case.id, case.claim)
         case.ledger.append("decomposition", "caligula", subclaims=len(case.allegation.subclaims),
                            added_by_code=case.added_by_code)
-        case.workspace = Workspace(store=engine.store, allegation=case.allegation, mode=case.mode,
+        case_store = engine.store.for_case(case.id)
+        case.workspace = Workspace(store=case_store, allegation=case.allegation, mode=case.mode,
                                    ledger=case.ledger, connectors=engine.connectors, poc=case.poc,
                                    listeners=[case.events.append])
         case.team = engine.new_team(lambda phase, detail: case.events.append("phase", {"phase": phase,
                                                                                        "detail": detail}))
+        case.events.append("phase", {
+            "phase": "plan",
+            "detail": f"drafting specialist tasks for {len(case.allegation.subclaims)} sub-claims",
+        })
         case.draft = engine.analyst.plan(case.allegation)
         case.plan = self._normalize(case)
         self._status(case, CaseStatus.AWAITING_PLAN_APPROVAL, "plan ready for review")

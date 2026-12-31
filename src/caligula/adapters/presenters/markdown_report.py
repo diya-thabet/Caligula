@@ -122,6 +122,7 @@ def build_report(ws: Workspace, verdict: Verdict, review: str | None = None, poc
                        f"{_doc_line(ws, f.doc_id)}: « {f.quote} »{unused}")
 
     out += ["", "## Evidence by sub-claim", ""]
+    evidence_start = len(out)
     clusters = origin_clusters(ws.store.documents)
 
     def origin_note(doc_id: str, siblings: list[str]) -> str:
@@ -157,6 +158,8 @@ def build_report(ws: Workspace, verdict: Verdict, review: str | None = None, poc
             out.append(f"- {mark(p.status, p.item)} {_absence_line(p.item)} · proposed by {p.by}{note}")
         out += [f"- {mark('accepted', f)} {_absence_line(f)}" for f in absent_direct]
         out.append("")
+    if len(out) == evidence_start:
+        out += ["_No evidence recorded yet._", ""]
 
     expected = a.expected()
     if expected:

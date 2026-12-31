@@ -181,7 +181,7 @@ class InvestigationTeam:
         if ws.scope_policy is None and self.analyst is not None:
             ws.scope_policy = self._scope_policy(ws)
         plan = plan or self.plan(ws)
-        if start_round <= 1:
+        if start_round <= 1 and not ws.tasks:
             self._apply_plan(ws, plan)
         reports: dict[str, list[str]] = defaultdict(list)
         rounds: list[RoundSummary] = list(prior_rounds or [])
