@@ -22,6 +22,7 @@
      }
     ],
     "poc": false,
+    "restored": false,
     "rounds": 0,
     "sign_off": null,
     "status": "awaiting_legal_review",
@@ -75,6 +76,7 @@
      }
     ],
     "poc": true,
+    "restored": false,
     "rounds": 0,
     "sign_off": null,
     "status": "awaiting_plan_approval",
@@ -443,6 +445,7 @@
      }
     ],
     "poc": true,
+    "restored": false,
     "rounds": 1,
     "sign_off": null,
     "status": "in_review",
@@ -1488,6 +1491,7 @@
      }
     ],
     "poc": true,
+    "restored": false,
     "rounds": 0,
     "sign_off": null,
     "status": "in_review",
@@ -1554,6 +1558,7 @@
     }
    ],
    "poc": true,
+   "restored": false,
    "rounds": 0,
    "sign_off": null,
    "status": "in_review",

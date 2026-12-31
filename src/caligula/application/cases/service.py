@@ -188,10 +188,13 @@ class CaseService:
             self._status(case, CaseStatus.AWAITING_PLAN_APPROVAL, f"plan edited by {by}")
         return case
 
-    def approve_plan(self, case_id: str, by: str) -> Case:
+    def approve_plan(self, case_id: str, by: str, note: str = "") -> Case:
         with self.lock:
             case = self._expect_work(case_id, CaseStatus.AWAITING_PLAN_APPROVAL)
-            case.ledger.append("plan_approved", by, tasks=[t.id for t in case.plan.tasks], budgets=case.plan.budgets)
+            data = {"tasks": [t.id for t in case.plan.tasks], "budgets": case.plan.budgets}
+            if note:
+                data["note"] = note
+            case.ledger.append("plan_approved", by, **data)
             self._status(case, CaseStatus.RUNNING, f"plan approved by {by}")
 
         def work() -> None:

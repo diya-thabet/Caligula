@@ -34,7 +34,7 @@ export function Audit() {
               <button className="btn" onClick={() => {
                 const url = URL.createObjectURL(new Blob([JSON.stringify(log, null, 1)], { type: "application/json" }));
                 Object.assign(document.createElement("a"), { href: url, download: `${c.id}-ledger.json` }).click();
-                URL.revokeObjectURL(url);
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
               }}><Download size={14} /> Export</button>
             </div>
             <div className="table-wrap"><table>

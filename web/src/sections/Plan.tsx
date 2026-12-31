@@ -30,6 +30,8 @@ const toPlanned = (t: Task): PlannedTask => ({
 
 function TaskEditor({ t, onChange, onRemove }: { t: PlannedTask; onChange: (t: PlannedTask) => void; onRemove: () => void }) {
   const list = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
+  const [subclaimsText, setSubclaimsText] = useState(() => t.subclaim_ids.join(", "));
+  const [queriesText, setQueriesText] = useState(() => t.queries.join(", "));
   return (
     <div className="card stack" style={{ gap: 6 }} data-testid="task-editor">
       <div className="row">
@@ -48,10 +50,18 @@ function TaskEditor({ t, onChange, onRemove }: { t: PlannedTask; onChange: (t: P
                 onChange={(e) => onChange({ ...t, objective: e.target.value })} />
       <div className="row small">
         <label className="field" style={{ flex: 1 }}>Sub-claims
-          <input className="input" value={t.subclaim_ids.join(", ")} onChange={(e) => onChange({ ...t, subclaim_ids: list(e.target.value) })} />
+          <input className="input" value={subclaimsText}
+                 onChange={(e) => {
+                   setSubclaimsText(e.target.value);
+                   onChange({ ...t, subclaim_ids: list(e.target.value) });
+                 }} />
         </label>
         <label className="field" style={{ flex: 2 }}>Queries
-          <input className="input" value={t.queries.join(", ")} onChange={(e) => onChange({ ...t, queries: list(e.target.value) })} />
+          <input className="input" value={queriesText}
+                 onChange={(e) => {
+                   setQueriesText(e.target.value);
+                   onChange({ ...t, queries: list(e.target.value) });
+                 }} />
         </label>
       </div>
     </div>
@@ -103,7 +113,7 @@ export function Plan() {
           <div className="stack">
             {plan.editable && !draft && (
               <Checkpoint caseId={c.id} title="Approve the plan" role="investigator" actions={[
-                { label: "Approve and start", primary: true, run: () => api.approvePlan(c.id) },
+                { label: "Approve and start", primary: true, run: (note) => api.approvePlan(c.id, note) },
               ]}>
                 The specialists will work these tasks in parallel, then the reviewer checks what they propose.
                 You can edit the plan first: code will put back anything the engine requires and say why.

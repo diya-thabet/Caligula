@@ -24,10 +24,10 @@ export function useCaseView<T>(id: string, name: string, fetcher: (id: string) =
  * times a second), and is handed to `onEvent` for the live tracker. The browser's EventSource
  * reconnects by itself and resumes after the last event seen.
  */
-export function useLiveCase(id: string, onEvent?: (e: CaseEvent) => void) {
+export function useLiveCase(id: string, active = true, onEvent?: (e: CaseEvent) => void) {
   const client = useQueryClient();
   useEffect(() => {
-    if (typeof EventSource === "undefined") return;
+    if (!active || typeof EventSource === "undefined") return;
     const source = new EventSource(api.streamUrl(id));
     let timer: ReturnType<typeof setTimeout> | null = null;
     const refresh = () => {
@@ -52,7 +52,7 @@ export function useLiveCase(id: string, onEvent?: (e: CaseEvent) => void) {
       source.close();
       if (timer) clearTimeout(timer);
     };
-  }, [id, client, onEvent]);
+  }, [id, active, client, onEvent]);
 }
 
 // Who acts, shared by every component that needs it.

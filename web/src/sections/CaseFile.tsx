@@ -10,7 +10,7 @@ function download(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function CaseFile() {
@@ -18,7 +18,7 @@ export function CaseFile() {
   const q = useCaseView(c.id, "report", api.report);
   return (
     <div className="stack">
-      {c.status === "in_review" && (
+      {!c.restored && c.status === "in_review" && (
         <Checkpoint caseId={c.id} title="Sign off the case file" role="editor" actions={[
           { label: "Sign off", primary: true, run: (note) => api.signOff(c.id, note) },
         ]}>

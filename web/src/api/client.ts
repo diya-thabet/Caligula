@@ -23,7 +23,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     let detail = res.statusText;
     try {
       const body = await res.json();
-      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      if (body && body.detail !== undefined) {
+        detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      }
     } catch {
       /* not JSON */
     }
@@ -59,13 +61,13 @@ export const api = {
   events: (id: string, after = 0) => request<CaseEvent[]>(`${c(id)}/events?after=${after}`),
   editPlan: (id: string, tasks: PlannedTask[]) =>
     request<PlanView>(`${c(id)}/plan`, { method: "PUT", body: JSON.stringify({ tasks }) }),
-  approvePlan: (id: string) => post<CaseOverview>(`${c(id)}/plan/approve`),
+  approvePlan: (id: string, note = "") => post<CaseOverview>(`${c(id)}/plan/approve`, note ? { note } : {}),
   approveLegal: (id: string, note: string) => post<CaseOverview>(`${c(id)}/legal-approval`, { note }),
   pause: (id: string) => post<CaseOverview>(`${c(id)}/pause`),
   resume: (id: string) => post<CaseOverview>(`${c(id)}/resume`),
   stop: (id: string) => post<CaseOverview>(`${c(id)}/stop`),
   decideScope: (id: string, sid: string, approve: boolean, note: string) =>
-    post<{ suspicions: Suspicion[] }>(`${c(id)}/suspicions/${sid}/scope`, { approve, note }),
+    post<{ suspicions: Suspicion[] }>(`${c(id)}/suspicions/${encodeURIComponent(sid)}/scope`, { approve, note }),
   signOff: (id: string, note: string) => post<CaseOverview>(`${c(id)}/sign-off`, { note }),
   streamUrl: (id: string) => `/api${c(id)}/events/stream`,
 };

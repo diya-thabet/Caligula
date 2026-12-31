@@ -9,6 +9,8 @@ import { SECTIONS } from "./registry";
 
 const POC = "Proof of concept — internal working document. Not reviewed by a lawyer or an editor. "
   + "Not for publication or circulation outside the project.";
+const RESTORED = "Restored from storage — read-only record. Findings, documents and audit trail are kept as they were.";
+const ACTIVE_STATUS = new Set(["preparing", "running", "paused"]);
 
 export function useCaseContext() {
   return useOutletContext<CaseOverview>();
@@ -18,12 +20,14 @@ export function CaseLayout() {
   const { caseId = "" } = useParams();
   const q = useCase(caseId);
   const { selected } = usePanel();
-  useLiveCase(caseId);
+  const live = Boolean(q.data && !q.data.restored && ACTIVE_STATUS.has(q.data.status));
+  useLiveCase(caseId, live);
   return (
     <Query q={q}>
       {(c) => (
         <div className="case-shell">
           {c.poc && <div className="banner poc" role="note">{POC}</div>}
+          {c.restored && <div className="alert info small" role="status">{RESTORED}</div>}
           <CaseHeader c={c} />
           <div className="workspace">
             <nav className="rail" aria-label="Case sections">

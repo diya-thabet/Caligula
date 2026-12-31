@@ -15,7 +15,7 @@ describe("the plan card", () => {
     await user.type(within(card).getByLabelText("Note for the ledger"), "ok");
     await user.click(within(card).getByRole("button", { name: "Approve and start" }));
     await waitFor(() => expect(writes).toEqual([
-      { method: "POST", path: "/cases/C-PLAN/plan/approve", body: {}, user: "Amira (investigator)" }]));
+      { method: "POST", path: "/cases/C-PLAN/plan/approve", body: { note: "ok" }, user: "Amira (investigator)" }]));
   });
 
   it("can be edited: tasks removed and added, then saved as planned tasks", async () => {
@@ -29,13 +29,16 @@ describe("the plan card", () => {
     await user.click(screen.getByRole("button", { name: /Add a task/ }));
     const added = screen.getAllByTestId("task-editor").at(-1)!;
     await user.type(within(added).getByLabelText("Objective"), "Search the lender's disbursement records");
+    await user.type(within(added).getByLabelText("Sub-claims"), "C3, C6");
+    await user.type(within(added).getByLabelText("Queries"), "marché 2026-017, World Bank loan");
     await user.click(screen.getByRole("button", { name: "Save the plan" }));
     await waitFor(() => expect(writes).toHaveLength(1));
     const [w] = writes;
     expect(w.method).toBe("PUT");
     expect(w.body.tasks).toHaveLength(editors.length);
     expect(w.body.tasks.at(-1)).toEqual({ specialist: "official", objective: "Search the lender's disbursement records",
-                                          subclaim_ids: [], purpose: "support", queries: [], urls: [] });
+                                          subclaim_ids: ["C3", "C6"], purpose: "support",
+                                          queries: ["marché 2026-017", "World Bank loan"], urls: [] });
   });
 
   it("cannot be approved by nobody", async () => {

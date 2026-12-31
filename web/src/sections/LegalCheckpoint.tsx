@@ -5,7 +5,7 @@ import { useCaseContext } from "./CaseLayout";
 /** The claim needs a lawyer's approval of its scope before any agent runs. */
 export function LegalCheckpoint() {
   const c = useCaseContext();
-  if (c.status !== "awaiting_legal_review") return null;
+  if (c.restored || c.status !== "awaiting_legal_review") return null;
   return (
     <Checkpoint caseId={c.id} title="Legal review of the claim" role="lawyer" actions={[
       { label: "Approve the scope", primary: true, run: (note) => api.approveLegal(c.id, note) },

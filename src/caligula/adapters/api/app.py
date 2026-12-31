@@ -131,8 +131,8 @@ def create_app(service: CaseService, cors_origins: list[str] | None = None, hear
         return views.plan(service.edit_plan(case_id, body.tasks, by=user))
 
     @app.post("/api/cases/{case_id}/plan/approve", status_code=202)
-    def approve_plan(case_id: str, user: User) -> dict:
-        return views.overview(service.approve_plan(case_id, by=user))
+    def approve_plan(case_id: str, user: User, body: Decision | None = None) -> dict:
+        return views.overview(service.approve_plan(case_id, by=user, note=body.note if body else ""))
 
     @app.post("/api/cases/{case_id}/pause")
     def pause(case_id: str, user: User) -> dict:

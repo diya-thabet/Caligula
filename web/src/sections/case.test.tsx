@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderAt } from "../test/render";
-import { CASE_ID, fakeApi } from "../test/server";
+import { CASE_ID, fakeApi, views } from "../test/server";
 
 const base = `/cases/${CASE_ID}`;
 
@@ -85,5 +85,22 @@ describe("evidence and documents", () => {
     const panel = await screen.findByRole("complementary", { name: "Context" });
     await user.click(await within(panel).findByRole("button", { name: /Compare versions/ }));
     await waitFor(() => expect(panel).toHaveTextContent("jort_award_v1 → jort_award_v2: amount_tnd 120000000 → 80000000"));
+  });
+
+  it("refuses to render javascript: document URLs as clickable links", async () => {
+    const orig = views["/cases/{id}/documents/jort_award_v1"];
+    fakeApi(undefined, { "/cases/{id}/documents/jort_award_v1": { ...orig, url: "javascript:alert(1)" } });
+    renderAt(`${base}/documents?open=doc:jort_award_v1`);
+    const panel = await screen.findByRole("complementary", { name: "Context" });
+    expect(await within(panel).findByText("javascript:alert(1)")).toBeInTheDocument();
+    expect(within(panel).queryByRole("link", { name: "javascript:alert(1)" })).not.toBeInTheDocument();
+  });
+
+  it("hides sign-off and shows a read-only notice on restored cases", async () => {
+    const orig = views["/cases/{id}"];
+    fakeApi(undefined, { "/cases/{id}": { ...orig, restored: true } });
+    renderAt(`${base}/casefile`);
+    expect(await screen.findByText(/Restored from storage — read-only record/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Sign off the case file" })).not.toBeInTheDocument();
   });
 });

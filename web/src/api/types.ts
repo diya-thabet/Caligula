@@ -35,6 +35,7 @@ export interface CaseOverview {
   note: string;
   mode: "factcheck" | "investigate";
   poc: boolean;
+  restored?: boolean;
   created_by: string;
   created_at: string;
   last_activity: string;

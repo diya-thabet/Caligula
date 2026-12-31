@@ -103,8 +103,13 @@ function Versions({ caseId, docId }: { caseId: string; docId: string }) {
   );
 }
 
+function safeHttpUrl(url: string): string | null {
+  return /^https?:\/\//i.test(url.trim()) ? url.trim() : null;
+}
+
 function Custody({ d }: { d: DocumentFull }) {
   const c = d.custody;
+  const href = safeHttpUrl(d.url);
   return (
     <div className="stack small" style={{ gap: 4 }}>
       <b>Chain of custody</b>
@@ -112,7 +117,7 @@ function Custody({ d }: { d: DocumentFull }) {
       <div>Raw SHA-256 <div className="hash">{c.raw_sha256}</div></div>
       <div>Text SHA-256 <div className="hash">{c.text_sha256}</div></div>
       <div>Extraction: {c.extraction}{c.extraction === "ocr" && " (OCR: check figures against the scan)"}</div>
-      <div className="faint">URL: <a href={d.url} target="_blank" rel="noreferrer noopener">{d.url}</a></div>
+      <div className="faint">URL: {href ? <a href={href} target="_blank" rel="noreferrer noopener">{d.url}</a> : <span>{d.url}</span>}</div>
       {d.canonical_url !== d.url && <div className="faint">Same document as {d.canonical_url}</div>}
       {c.captured.map((e) => <div key={e.seq} className="faint">Captured by {e.actor} at {e.at.slice(0, 16)} (ledger #{e.seq})</div>)}
       {(c.cites.length > 0 || c.derived_from.length > 0) && (
@@ -163,7 +168,8 @@ export function ContextPanel({ caseId, selected }: { caseId: string; selected: s
         <button className="btn ghost" aria-label="Close" onClick={close}><X size={15} /></button>
       </div>
       <div className="context-body">
-        {isDoc ? <DocumentViewer caseId={caseId} docId={selected.slice(4)} /> : <EvidenceDetail caseId={caseId} id={selected} />}
+        {isDoc ? <DocumentViewer key={selected.slice(4)} caseId={caseId} docId={selected.slice(4)} />
+          : <EvidenceDetail key={selected} caseId={caseId} id={selected} />}
       </div>
     </aside>
   );

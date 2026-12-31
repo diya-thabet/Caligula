@@ -32,7 +32,7 @@ export function Suspicions() {
                   {s.tested_by ? <span className="mono">{s.tested_by}</span> : "–"}{s.tasks.length > 0 && <> · tasks <span className="mono">{s.tasks.join(", ")}</span></>}</div>
               </div>
               {s.note && <div className="faint">{s.note}</div>}
-              {s.status === "awaiting_scope" && (
+              {!c.restored && s.status === "awaiting_scope" && (
                 <Checkpoint caseId={c.id} title={`Wider scope: ${s.id}`} role="lawyer" actions={[
                   { label: "Approve the wider scope", primary: true, run: (note) => api.decideScope(c.id, s.id, true, note) },
                   { label: "Reject", danger: true, run: (note) => api.decideScope(c.id, s.id, false, note) },

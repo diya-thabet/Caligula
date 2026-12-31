@@ -72,6 +72,8 @@ def assessed(case: Case) -> Verdict | None:
 
 def pending_approvals(case: Case) -> list[Json]:
     """What waits for a person, and who: the needs-attention queue."""
+    if case.restored:
+        return []
     out = []
     if case.status == CaseStatus.AWAITING_LEGAL_REVIEW:
         out.append({"kind": "legal_review", "role": "lawyer", "about": case.note})
@@ -90,7 +92,8 @@ def overview(case: Case) -> Json:
     result = case.result
     return {
         "id": case.id, "claim": case.claim, "title": case.claim[:120], "status": case.status.value,
-        "note": case.note, "mode": case.mode.value, "poc": case.poc, "created_by": case.created_by,
+        "note": case.note, "mode": case.mode.value, "poc": case.poc, "restored": case.restored,
+        "created_by": case.created_by,
         "created_at": _iso(case.created_at), "last_activity": _iso(case.last_activity),
         "claim_type": case.intake.claim_type.value if case.intake else (ws.allegation.claim_type if ws else None),
         "parties": [p.model_dump(mode="json") for p in (case.allegation or (ws and ws.allegation)).parties]
@@ -116,7 +119,7 @@ def plan(case: Case) -> Json:
     if case.plan is None:
         return {"status": case.status.value, "plan": None}
     p = case.plan
-    return {"status": case.status.value, "editable": case.status == CaseStatus.AWAITING_PLAN_APPROVAL,
+    return {"status": case.status.value, "editable": not case.restored and case.status == CaseStatus.AWAITING_PLAN_APPROVAL,
             "entities": [e.model_dump() for e in p.entities], "window": [_iso(d) for d in p.window],
             "budgets": p.budgets, "fixes": p.fixes,
             "tasks": [t.model_dump(mode="json") for t in (case.workspace.tasks if case.workspace and
@@ -127,7 +130,12 @@ def _sides(ws: Workspace, v: Verdict, subclaim_id: str) -> dict[str, list[str]]:
     sides: dict[str, list[str]] = {r.value: [] for r in Relation}
     for eid, item in ws.counted().items():
         if isinstance(item, FinancialFigure):
-            if subclaim_id == ws.allegation.financial_subclaim and v.financial and item in v.financial.figures:
+            if (
+                subclaim_id == ws.allegation.financial_subclaim
+                and v.financial
+                and v.financial.flagged
+                and item in v.financial.figures
+            ):
                 sides[Relation.SUPPORTS.value].append(eid)
         elif item.subclaim_id == subclaim_id:
             sides[item.relation.value].append(eid)
@@ -323,8 +331,7 @@ def versions(case: Case, doc_id: str) -> Json | None:
     d = ws.store.get(doc_id) if ws else None
     if d is None:
         return None
-    docs = sorted((x for x in ws.store.documents.values() if x.canonical_url == d.canonical_url),
-                  key=lambda x: (x.observed_at, x.id))
+    docs = sorted(ws.store.versions(d.canonical_url), key=lambda x: (x.observed_at, x.id))
     changes = [{"from": a.id, "to": b.id, "changes": [c.model_dump() for c in diff_fields(a, b)]}
                for a, b in pairwise(docs)]
     return {"canonical_url": d.canonical_url, "versions": [_source(x) | {"text": x.text, "extraction": x.extraction}

@@ -22,7 +22,7 @@ function RunControls({ c }: { c: CaseOverview }) {
     mutationFn: (what: "pause" | "resume" | "stop") => api[what](c.id),
     onSuccess: (data) => client.setQueryData(["case", c.id, "overview"], data),
   });
-  if (c.status !== "running" && c.status !== "paused") return null;
+  if (c.restored || (c.status !== "running" && c.status !== "paused")) return null;
   const title = user ? undefined : "Say who you are first (top right)";
   return (
     <span className="row">
